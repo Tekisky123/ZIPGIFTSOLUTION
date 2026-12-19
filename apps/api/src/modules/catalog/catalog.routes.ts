@@ -266,7 +266,9 @@ catalogRouter.post(
   '/media/sign',
   authenticate,
   validateRequest({
-    body: z.object({ folder: z.enum(['products', 'custom-gifts', 'receipts']) }),
+    body: z.object({
+      folder: z.enum(['products', 'custom-gifts', 'custom-quotes', 'receipts', 'samples']),
+    }),
   }),
   (req, res) => {
     const signed = MediaStorageService.createSignedUpload(req.body.folder);

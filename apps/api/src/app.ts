@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
@@ -48,8 +49,13 @@ export function createApp(): Express {
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
-  const uploadsDir = path.resolve(process.cwd(), 'uploads');
-  fs.mkdirSync(path.join(uploadsDir, 'custom-quotes'), { recursive: true });
+  let uploadsDir = path.resolve(process.cwd(), 'uploads');
+  try {
+    fs.mkdirSync(path.join(uploadsDir, 'custom-quotes'), { recursive: true });
+  } catch {
+    uploadsDir = path.join(os.tmpdir(), 'gso-uploads');
+    fs.mkdirSync(path.join(uploadsDir, 'custom-quotes'), { recursive: true });
+  }
   app.use('/uploads', express.static(uploadsDir));
 
   app.use((req, res, next) => {

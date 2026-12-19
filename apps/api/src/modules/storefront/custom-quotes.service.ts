@@ -1,6 +1,3 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { prisma, Prisma } from '@gso/database';
 import { AppError, ErrorCodes } from '@gso/shared';
 import type {
@@ -10,19 +7,10 @@ import type {
 } from '@gso/validations';
 import { env } from '../../config/env.js';
 import { SmsAdapter } from '../../integrations/sms.adapter.js';
+import { MediaStorageService } from '../../integrations/storage.js';
 import { WhatsAppAdapter } from '../../integrations/whatsapp.adapter.js';
 import { AuditService } from '../audit/audit.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-
-const UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads', 'custom-quotes');
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB per reference photo
-
-const MIME_EXT_MAP: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
 
 async function sendDirectQuoteAlerts(params: {
   recipientPhone: string;
@@ -75,38 +63,7 @@ async function sendDirectQuoteAlerts(params: {
 
 export const CustomQuotesService = {
   async saveReferenceImage(dataUrl: string, originUrl: string) {
-    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(
-      dataUrl.trim()
-    );
-    if (!match) {
-      throw new AppError(
-        'Only JPG, PNG, or WebP images are supported for upload',
-        400,
-        ErrorCodes.VALIDATION_ERROR
-      );
-    }
-
-    const mime = match[1]!.toLowerCase();
-    const ext = MIME_EXT_MAP[mime] ?? 'jpg';
-    const buffer = Buffer.from(match[2]!, 'base64');
-    if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-      throw new AppError(
-        'Each reference photo must be under 4 MB',
-        400,
-        ErrorCodes.VALIDATION_ERROR
-      );
-    }
-
-    await fs.mkdir(UPLOAD_ROOT, { recursive: true });
-    const fileName = `${crypto.randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(UPLOAD_ROOT, fileName), buffer);
-
-    const cleanOrigin = originUrl.replace(/\/+$/, '');
-    return {
-      url: `${cleanOrigin}/uploads/custom-quotes/${fileName}`,
-      relativePath: `/uploads/custom-quotes/${fileName}`,
-      sizeBytes: buffer.length,
-    };
+    return MediaStorageService.saveBase64Image(dataUrl, originUrl, 'custom-quotes');
   },
 
   async createQuoteRequest(userId: string, input: CreateCustomQuoteInput) {

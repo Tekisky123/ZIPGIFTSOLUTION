@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { AppError, ErrorCodes } from '@gso/shared';
 import { env } from '../config/env.js';
@@ -43,8 +44,87 @@ export interface SignedUploadParams {
   cloudName: string;
 }
 
+function isCloudinaryConfigured(): boolean {
+  return Boolean(
+    env.STORAGE_PROVIDER === 'cloudinary' &&
+      env.CLOUDINARY_CLOUD_NAME &&
+      env.CLOUDINARY_API_KEY &&
+      env.CLOUDINARY_API_SECRET,
+  );
+}
+
+async function uploadBufferToCloudinary(params: {
+  buffer: Buffer;
+  mimeType: string;
+  ext: string;
+  folder: string;
+  resourceType: 'image' | 'video' | 'auto';
+}): Promise<{ url: string; publicId: string }> {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const targetFolder = `giftsolutiononline/${params.folder}`;
+  const toSign = `folder=${targetFolder}&timestamp=${timestamp}${env.CLOUDINARY_API_SECRET}`;
+  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
+
+  const form = new FormData();
+  const blob = new Blob([new Uint8Array(params.buffer)], { type: params.mimeType });
+  form.append('file', blob, `${crypto.randomUUID()}.${params.ext}`);
+  form.append('api_key', env.CLOUDINARY_API_KEY);
+  form.append('timestamp', String(timestamp));
+  form.append('folder', targetFolder);
+  form.append('signature', signature);
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/${params.resourceType}/upload`,
+    { method: 'POST', body: form },
+  );
+
+  const json = (await res.json()) as {
+    secure_url?: string;
+    public_id?: string;
+    error?: { message?: string };
+  };
+
+  if (!res.ok || !json.secure_url) {
+    throw new AppError(
+      json.error?.message ?? 'Cloudinary media upload failed',
+      502,
+      ErrorCodes.INTERNAL_ERROR,
+    );
+  }
+
+  return {
+    url: json.secure_url,
+    publicId: json.public_id ?? '',
+  };
+}
+
+async function writeLocalUploadFallback(
+  buffer: Buffer,
+  subfolder: string,
+  ext: string,
+  originUrl: string,
+) {
+  let baseDir = path.resolve(process.cwd(), 'uploads', subfolder);
+  try {
+    await fs.mkdir(baseDir, { recursive: true });
+  } catch {
+    baseDir = path.join(os.tmpdir(), 'gso-uploads', subfolder);
+    await fs.mkdir(baseDir, { recursive: true });
+  }
+
+  const fileName = `${crypto.randomUUID()}.${ext}`;
+  await fs.writeFile(path.join(baseDir, fileName), buffer);
+  const cleanOrigin = originUrl.replace(/\/+$/, '');
+  return {
+    url: `${cleanOrigin}/uploads/${subfolder}/${fileName}`,
+    relativePath: `/uploads/${subfolder}/${fileName}`,
+  };
+}
+
 export const MediaStorageService = {
-  createSignedUpload(folder: 'products' | 'custom-gifts' | 'receipts'): SignedUploadParams {
+  createSignedUpload(
+    folder: 'products' | 'custom-gifts' | 'custom-quotes' | 'receipts' | 'samples',
+  ): SignedUploadParams {
     const timestamp = Math.floor(Date.now() / 1000);
     const targetFolder = `giftsolutiononline/${folder}`;
 
@@ -53,7 +133,7 @@ export const MediaStorageService = {
       const signature = crypto.createHash('sha1').update(toSign).digest('hex');
       return {
         provider: 'cloudinary',
-        uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/image/upload`,
+        uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/auto/upload`,
         folder: targetFolder,
         timestamp,
         signature,
@@ -65,7 +145,7 @@ export const MediaStorageService = {
     // Unsigned dev placeholder when Cloudinary credentials are not yet configured
     return {
       provider: env.STORAGE_PROVIDER,
-      uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME || 'demo'}/image/upload`,
+      uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME || 'demo'}/auto/upload`,
       folder: targetFolder,
       timestamp,
       signature: 'dev-unconfigured-signature',
@@ -74,7 +154,7 @@ export const MediaStorageService = {
     };
   },
 
-  /** Validates and writes a base64 data-URL image to local uploads/<subfolder>. */
+  /** Validates and stores a base64 data-URL image to Cloudinary (when configured) or local uploads/. */
   async saveBase64Image(
     dataUrl: string,
     originUrl: string,
@@ -98,20 +178,31 @@ export const MediaStorageService = {
       throw new AppError('Each uploaded image must be under 4 MB', 400, ErrorCodes.VALIDATION_ERROR);
     }
 
-    const dir = path.resolve(process.cwd(), 'uploads', subfolder);
-    await fs.mkdir(dir, { recursive: true });
-    const fileName = `${crypto.randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(dir, fileName), buffer);
+    if (isCloudinaryConfigured()) {
+      const uploaded = await uploadBufferToCloudinary({
+        buffer,
+        mimeType: mime,
+        ext,
+        folder: subfolder,
+        resourceType: 'image',
+      });
+      return {
+        url: uploaded.url,
+        relativePath: uploaded.url,
+        publicId: uploaded.publicId,
+        sizeBytes: buffer.length,
+      };
+    }
 
-    const cleanOrigin = originUrl.replace(/\/+$/, '');
+    const local = await writeLocalUploadFallback(buffer, subfolder, ext, originUrl);
     return {
-      url: `${cleanOrigin}/uploads/${subfolder}/${fileName}`,
-      relativePath: `/uploads/${subfolder}/${fileName}`,
+      url: local.url,
+      relativePath: local.relativePath,
       sizeBytes: buffer.length,
     };
   },
 
-  /** Validates and stores an image or PDF grievance attachment under uploads/grievances. */
+  /** Validates and stores an image or PDF grievance attachment. */
   async saveBase64Attachment(dataUrl: string, originUrl: string) {
     const match =
       /^data:(image\/(?:jpeg|jpg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/i.exec(
@@ -132,15 +223,27 @@ export const MediaStorageService = {
       throw new AppError('Attachment file size must be under 4 MB', 400, ErrorCodes.VALIDATION_ERROR);
     }
 
-    const dir = path.resolve(process.cwd(), 'uploads', 'grievances');
-    await fs.mkdir(dir, { recursive: true });
-    const fileName = `${crypto.randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(dir, fileName), buffer);
+    if (isCloudinaryConfigured()) {
+      const uploaded = await uploadBufferToCloudinary({
+        buffer,
+        mimeType: mime,
+        ext,
+        folder: 'grievances',
+        resourceType: 'auto',
+      });
+      return {
+        url: uploaded.url,
+        relativePath: uploaded.url,
+        publicId: uploaded.publicId,
+        sizeBytes: buffer.length,
+        mimeType: mime,
+      };
+    }
 
-    const cleanOrigin = originUrl.replace(/\/+$/, '');
+    const local = await writeLocalUploadFallback(buffer, 'grievances', ext, originUrl);
     return {
-      url: `${cleanOrigin}/uploads/grievances/${fileName}`,
-      relativePath: `/uploads/grievances/${fileName}`,
+      url: local.url,
+      relativePath: local.relativePath,
       sizeBytes: buffer.length,
       mimeType: mime,
     };
@@ -172,15 +275,29 @@ export const MediaStorageService = {
     }
 
     const ext = isImage ? SAMPLE_IMAGE_MIME_EXT[mime]! : SAMPLE_VIDEO_MIME_EXT[mime]!;
-    const dir = path.resolve(process.cwd(), 'uploads', 'samples');
-    await fs.mkdir(dir, { recursive: true });
-    const fileName = `${crypto.randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(dir, fileName), buffer);
 
-    const cleanOrigin = originUrl.replace(/\/+$/, '');
+    if (isCloudinaryConfigured()) {
+      const uploaded = await uploadBufferToCloudinary({
+        buffer,
+        mimeType: mime,
+        ext,
+        folder: 'samples',
+        resourceType: isVideo ? 'video' : 'image',
+      });
+      return {
+        url: uploaded.url,
+        relativePath: uploaded.url,
+        publicId: uploaded.publicId,
+        mediaType: isVideo ? ('VIDEO' as const) : ('IMAGE' as const),
+        mimeType: mime,
+        sizeBytes: buffer.length,
+      };
+    }
+
+    const local = await writeLocalUploadFallback(buffer, 'samples', ext, originUrl);
     return {
-      url: `${cleanOrigin}/uploads/samples/${fileName}`,
-      relativePath: `/uploads/samples/${fileName}`,
+      url: local.url,
+      relativePath: local.relativePath,
       mediaType: isVideo ? ('VIDEO' as const) : ('IMAGE' as const),
       mimeType: mime,
       sizeBytes: buffer.length,
