@@ -1,4 +1,4 @@
-const { withAndroidManifest } = require('@expo/config-plugins');
+const { withAndroidManifest } = require('expo/config-plugins');
 
 /** Enables HTTP cleartext traffic so local/LAN API testing works on Android 9+. */
 module.exports = function withCleartextTraffic(config) {
