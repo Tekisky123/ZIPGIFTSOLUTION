@@ -1,0 +1,378 @@
+import express, { Router } from 'express';
+import { z } from 'zod';
+import { PERMISSIONS, PORTALS } from '@gso/shared';
+import {
+  bulkCreateProductsSchema,
+  bulkPriceUpdateSchema,
+  catalogFilterQuerySchema,
+  createBrandSchema,
+  createCategorySchema,
+  createGstSlabSchema,
+  createProductSchema,
+  updateCategorySchema,
+  updateProductSchema,
+  updateVariantSchema,
+  uuidSchema,
+} from '@gso/validations';
+import { MediaStorageService } from '../../integrations/storage.js';
+import { authenticate, requirePermission, requirePortal } from '../../middleware/auth.js';
+import { validateRequest } from '../../middleware/validate.js';
+import { CatalogBulkService } from './catalog.bulk.js';
+import { CatalogService } from './catalog.service.js';
+
+export const catalogRouter: Router = Router();
+
+// Public/Authenticated read endpoints (storefront + admin + pos)
+catalogRouter.get('/categories', async (_req, res, next) => {
+  try {
+    const data = await CatalogService.listCategories();
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+catalogRouter.get('/brands', async (_req, res, next) => {
+  try {
+    const data = await CatalogService.listBrands();
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+catalogRouter.get('/gst-slabs', async (_req, res, next) => {
+  try {
+    const data = await CatalogService.listGstSlabs();
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+catalogRouter.get(
+  '/products',
+  validateRequest({ query: catalogFilterQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const q = req.query as unknown as z.infer<typeof catalogFilterQuerySchema>;
+      const result = await CatalogService.listProducts(q);
+      res.status(200).json({ success: true, data: result.items, meta: result.meta });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.get(
+  '/products/:id',
+  validateRequest({ params: z.object({ id: uuidSchema }) }),
+  async (req, res, next) => {
+    try {
+      const product = await CatalogService.getProductById(req.params.id!);
+      res.status(200).json({ success: true, data: product });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.get('/barcodes/lookup/:code', async (req, res, next) => {
+  try {
+    const data = await CatalogService.lookupBarcode(req.params.code!);
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Protected Staff Catalog Operations
+catalogRouter.post(
+  '/categories',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ body: createCategorySchema }),
+  async (req, res, next) => {
+    try {
+      const created = await CatalogService.createCategory(req.body, req.auth!.sub, req.ip);
+      res.status(201).json({ success: true, data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.patch(
+  '/categories/:id',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ params: z.object({ id: uuidSchema }), body: updateCategorySchema }),
+  async (req, res, next) => {
+    try {
+      const updated = await CatalogService.updateCategory(
+        req.params.id!,
+        req.body,
+        req.auth!.sub,
+        req.ip
+      );
+      res.status(200).json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.delete(
+  '/categories/:id',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ params: z.object({ id: uuidSchema }) }),
+  async (req, res, next) => {
+    try {
+      const deleted = await CatalogService.deleteCategory(req.params.id!, req.auth!.sub, req.ip);
+      res.status(200).json({ success: true, data: deleted });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/brands',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ body: createBrandSchema }),
+  async (req, res, next) => {
+    try {
+      const created = await CatalogService.createBrand(req.body, req.auth!.sub, req.ip);
+      res.status(201).json({ success: true, data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/gst-slabs',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ body: createGstSlabSchema }),
+  async (req, res, next) => {
+    try {
+      const created = await CatalogService.createGstSlab(req.body);
+      res.status(201).json({ success: true, data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/products',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ body: createProductSchema }),
+  async (req, res, next) => {
+    try {
+      const created = await CatalogService.createProduct(req.body, req.auth!.sub, req.ip);
+      res.status(201).json({ success: true, data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/products/bulk',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ body: bulkCreateProductsSchema }),
+  async (req, res, next) => {
+    try {
+      const result = await CatalogService.bulkCreateProducts(req.body, req.auth!.sub, req.ip);
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.patch(
+  '/products/:id',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ params: z.object({ id: uuidSchema }), body: updateProductSchema }),
+  async (req, res, next) => {
+    try {
+      const updated = await CatalogService.updateProduct(
+        req.params.id!,
+        req.body,
+        req.auth!.sub,
+        req.ip
+      );
+      res.status(200).json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.patch(
+  '/variants/:id',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE, PERMISSIONS.CATALOG_PRICE_UPDATE),
+  validateRequest({ params: z.object({ id: uuidSchema }), body: updateVariantSchema }),
+  async (req, res, next) => {
+    try {
+      const updated = await CatalogService.updateVariant(
+        req.params.id!,
+        req.body,
+        req.auth!.sub,
+        req.ip
+      );
+      res.status(200).json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/bulk-price-update',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_PRICE_UPDATE),
+  validateRequest({ body: bulkPriceUpdateSchema }),
+  async (req, res, next) => {
+    try {
+      const result = await CatalogService.bulkPriceUpdate(req.body, req.auth!.sub, req.ip);
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/media/sign',
+  authenticate,
+  validateRequest({
+    body: z.object({ folder: z.enum(['products', 'custom-gifts', 'receipts']) }),
+  }),
+  (req, res) => {
+    const signed = MediaStorageService.createSignedUpload(req.body.folder);
+    res.status(200).json({ success: true, data: signed });
+  }
+);
+
+catalogRouter.post(
+  '/media/upload',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({
+    body: z.object({
+      dataUrl: z.string().min(20),
+      folder: z.enum(['products', 'receipts']).default('products'),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const saved = await MediaStorageService.saveBase64Image(
+        req.body.dataUrl,
+        origin,
+        req.body.folder
+      );
+      res.status(201).json({ success: true, data: saved });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/import',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  express.raw({ type: ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], limit: '10mb' }),
+  async (req, res, next) => {
+    try {
+      const format = req.query.format === 'xlsx' ? 'xlsx' : 'csv';
+      const summary = await CatalogBulkService.importCsvOrExcel(
+        req.body as Buffer,
+        format,
+        req.auth!.sub
+      );
+      res.status(200).json({ success: true, data: summary });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.get(
+  '/import-template',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_READ),
+  (_req, res) => {
+    const csv = CatalogBulkService.generateImportTemplateCsv();
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="giftsolutiononline-import-template.csv"');
+    res.status(200).send(csv);
+  }
+);
+
+catalogRouter.get(
+  '/export',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_READ),
+  async (_req, res, next) => {
+    try {
+      const csv = await CatalogBulkService.exportCatalogCsv();
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="giftsolutiononline-catalog.csv"');
+      res.status(200).send(csv);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/labels/pdf',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_READ),
+  validateRequest({
+    body: z.object({
+      variantIds: z.array(uuidSchema).min(1).max(100),
+      copies: z.coerce.number().int().min(1).max(60).default(1),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const pdf = await CatalogBulkService.generateBarcodeLabelsPdf(
+        req.body.variantIds,
+        req.body.copies
+      );
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'inline; filename="barcode-labels.pdf"');
+      res.status(200).send(pdf);
+    } catch (err) {
+      next(err);
+    }
+  }
+);

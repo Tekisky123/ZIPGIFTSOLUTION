@@ -1,0 +1,31 @@
+export const ORDER_STATUSES = [
+  'ORDER_PLACED',
+  'PAYMENT_VERIFICATION',
+  'ORDER_CONFIRMED',
+  'PROCESSING',
+  'PACKING',
+  'DISPATCHED',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+  'CANCELLED',
+  'RETURNED',
+] as const;
+
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  ORDER_PLACED: ['PAYMENT_VERIFICATION', 'ORDER_CONFIRMED', 'CANCELLED'],
+  PAYMENT_VERIFICATION: ['ORDER_CONFIRMED', 'CANCELLED'],
+  ORDER_CONFIRMED: ['PROCESSING', 'PACKING', 'CANCELLED'],
+  PROCESSING: ['PACKING', 'CANCELLED'],
+  PACKING: ['DISPATCHED', 'CANCELLED'],
+  DISPATCHED: ['OUT_FOR_DELIVERY', 'DELIVERED', 'RETURNED'],
+  OUT_FOR_DELIVERY: ['DELIVERED', 'RETURNED'],
+  DELIVERED: ['RETURNED'],
+  CANCELLED: [],
+  RETURNED: [],
+};
+
+export function canTransitionOrderStatus(from: OrderStatus, to: OrderStatus): boolean {
+  return ORDER_STATUS_TRANSITIONS[from].includes(to);
+}

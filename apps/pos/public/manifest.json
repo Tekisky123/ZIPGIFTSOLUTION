@@ -1,0 +1,10 @@
+{
+  "name": "GiftSolutionOnline POS",
+  "short_name": "GSO POS",
+  "description": "Offline-capable Retail Point of Sale for GiftSolutionOnline",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1D36",
+  "theme_color": "#D4AF37",
+  "orientation": "landscape"
+}

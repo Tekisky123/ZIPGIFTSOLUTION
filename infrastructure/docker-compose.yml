@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: gso-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gso_user
+      POSTGRES_PASSWORD: gso_password
+      POSTGRES_DB: giftsolutiononline
+    ports:
+      - "5432:5432"
+    volumes:
+      - gso_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gso_user -d giftsolutiononline"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: gso-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - gso_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  gso_pg_data:
+  gso_redis_data:
