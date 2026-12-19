@@ -25,10 +25,11 @@ function refreshCookieName(portal?: string): string {
 }
 
 function setRefreshCookie(res: Response, token: string, portal?: string) {
+  const isProd = env.NODE_ENV === 'production';
   res.cookie(refreshCookieName(portal), token, {
     httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     path: '/api/v1/auth',
     maxAge: env.JWT_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000,
   });
@@ -140,8 +141,17 @@ authRouter.post('/logout', authenticate, async (req, res, next) => {
       (req.cookies?.[cookieName] as string | undefined) ??
       (req.cookies?.[LEGACY_REFRESH_COOKIE_NAME] as string | undefined);
     await AuthService.logout(req.auth!.sessionId, rawToken);
-    res.clearCookie(cookieName, { path: '/api/v1/auth' });
-    res.clearCookie(LEGACY_REFRESH_COOKIE_NAME, { path: '/api/v1/auth' });
+    const isProd = env.NODE_ENV === 'production';
+    res.clearCookie(cookieName, {
+      path: '/api/v1/auth',
+      secure: isProd,
+      sameSite: isProd ? 'none' : 'lax',
+    });
+    res.clearCookie(LEGACY_REFRESH_COOKIE_NAME, {
+      path: '/api/v1/auth',
+      secure: isProd,
+      sameSite: isProd ? 'none' : 'lax',
+    });
     res.status(200).json({ success: true, data: { loggedOut: true } });
   } catch (err) {
     next(err);
