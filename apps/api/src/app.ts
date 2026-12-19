@@ -71,6 +71,18 @@ export function createApp(): Express {
     next();
   });
 
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      data: {
+        service: 'giftsolutiononline-api',
+        status: 'ok',
+        apiBase: '/api/v1',
+        health: '/api/v1/healthz',
+      },
+    });
+  });
+
   app.get('/api/v1/healthz', (_req, res) => {
     res.status(200).json({
       success: true,
