@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import compression from 'compression';
@@ -30,10 +30,17 @@ import { complianceRouter } from './modules/compliance/compliance.routes.js';
 export function createApp(): Express {
   const app = express();
 
+  const helmetMiddleware = (
+    typeof helmet === 'function'
+      ? helmet
+      : (helmet as unknown as { default: (opts?: Record<string, unknown>) => RequestHandler })
+          .default
+  ) as (opts?: Record<string, unknown>) => RequestHandler;
+
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(
-    helmet({
+    helmetMiddleware({
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
