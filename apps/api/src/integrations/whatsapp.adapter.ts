@@ -23,7 +23,7 @@ export const WhatsAppAdapter = {
     }
 
     try {
-      const res = await fetch(
+      const res = (await fetch(
         `https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
         {
           method: 'POST',
@@ -47,14 +47,18 @@ export const WhatsAppAdapter = {
             },
           }),
         }
-      );
+      )) as unknown as {
+        ok: boolean;
+        text(): Promise<string>;
+        json(): Promise<{ messages?: Array<{ id: string }> }>;
+      };
 
       if (!res.ok) {
         const errText = await res.text();
         return { sent: false, error: errText };
       }
 
-      const json = (await res.json()) as { messages?: Array<{ id: string }> };
+      const json = await res.json();
       return {
         sent: true,
         providerMessageId: json.messages?.[0]?.id,

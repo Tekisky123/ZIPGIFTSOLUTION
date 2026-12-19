@@ -25,7 +25,7 @@ export const SmsAdapter = {
     }
 
     try {
-      const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+      const res = (await fetch('https://www.fast2sms.com/dev/bulkV2', {
         method: 'POST',
         headers: {
           authorization: env.SMS_API_KEY,
@@ -38,14 +38,18 @@ export const SmsAdapter = {
           language: 'english',
           numbers: cleanDigits,
         }),
-      });
+      })) as unknown as {
+        ok: boolean;
+        text(): Promise<string>;
+        json(): Promise<{ request_id?: string; return?: boolean }>;
+      };
 
       if (!res.ok) {
         const errText = await res.text();
         return { sent: false, error: errText };
       }
 
-      const json = (await res.json()) as { request_id?: string; return?: boolean };
+      const json = await res.json();
       return {
         sent: Boolean(json.return ?? true),
         providerMessageId: json.request_id,

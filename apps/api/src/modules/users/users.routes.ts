@@ -65,7 +65,7 @@ usersRouter.patch(
   validateRequest({ params: z.object({ id: uuidSchema }), body: updateStaffSchema }),
   async (req, res, next) => {
     try {
-      const updated = await UsersService.updateStaff(req.params.id!, req.body, req.auth!, req.ip);
+      const updated = await UsersService.updateStaff(String(req.params.id), req.body, req.auth!, req.ip);
       res.status(200).json({ success: true, data: updated });
     } catch (err) {
       next(err);
@@ -80,7 +80,7 @@ usersRouter.post(
   async (req, res, next) => {
     try {
       const result = await UsersService.revokeAllUserSessions(
-        req.params.id!,
+        String(req.params.id),
         req.auth!.sub,
         req.ip
       );
@@ -98,7 +98,7 @@ usersRouter.get(
   async (req, res, next) => {
     try {
       const { page, limit } = req.query as unknown as { page: number; limit: number };
-      const result = await UsersService.getLoginHistory(req.params.id!, page, limit);
+      const result = await UsersService.getLoginHistory(String(req.params.id), page, limit);
       res.status(200).json({ success: true, data: result.items, meta: result.meta });
     } catch (err) {
       next(err);
