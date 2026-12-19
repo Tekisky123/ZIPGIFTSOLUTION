@@ -22,7 +22,7 @@ const envSchema = z.object({
   REDIS_URL: z.string().default('redis://localhost:6379'),
   CORS_ALLOWED_ORIGINS: z
     .string()
-    .default('http://localhost:3000,http://localhost:3001,http://localhost:3002'),
+    .default('http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:8081'),
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-access-secret-change-in-production'),
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-refresh-secret-change-in-production'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),

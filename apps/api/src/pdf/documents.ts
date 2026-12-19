@@ -24,6 +24,9 @@ export interface InvoicePdfInput {
   }>;
   subtotal: number;
   discountTotal: number;
+  couponCode?: string | null;
+  giftWrapTotal?: number;
+  shippingFee?: number;
   cgstTotal: number;
   sgstTotal: number;
   igstTotal: number;
@@ -89,10 +92,34 @@ export async function generateGstInvoicePdf(input: InvoicePdfInput): Promise<Buf
     .stroke();
   doc.y += 10;
 
-  doc.text(`Discounts: Rs. ${input.discountTotal.toFixed(2)}`, 40, doc.y, {
+  doc.text(`Items Subtotal: Rs. ${input.subtotal.toFixed(2)}`, 40, doc.y, {
     width: 510,
     align: 'right',
   });
+  if ((input.giftWrapTotal ?? 0) > 0) {
+    doc.text(`Gift Wrapping: Rs. ${(input.giftWrapTotal ?? 0).toFixed(2)}`, 40, doc.y, {
+      width: 510,
+      align: 'right',
+    });
+  }
+  if (input.shippingFee !== undefined) {
+    doc.text(
+      input.shippingFee === 0
+        ? 'Delivery Fee: FREE (Saved Rs. 79.00)'
+        : `Delivery Fee: Rs. ${input.shippingFee.toFixed(2)}`,
+      40,
+      doc.y,
+      { width: 510, align: 'right' }
+    );
+  }
+  doc.text(
+    input.couponCode && input.discountTotal > 0
+      ? `Offer (${input.couponCode}) Savings: -Rs. ${input.discountTotal.toFixed(2)}`
+      : `Discounts: Rs. ${input.discountTotal.toFixed(2)}`,
+    40,
+    doc.y,
+    { width: 510, align: 'right' }
+  );
   doc.text(
     `CGST: Rs. ${input.cgstTotal.toFixed(2)} | SGST: Rs. ${input.sgstTotal.toFixed(2)} | IGST: Rs. ${input.igstTotal.toFixed(2)}`,
     40,

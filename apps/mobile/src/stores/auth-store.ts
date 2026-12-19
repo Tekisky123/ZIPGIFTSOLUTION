@@ -61,6 +61,7 @@ interface MobileAuthState {
     user: MobileCustomerUser;
   }) => Promise<void>;
   setTokens: (accessToken: string, refreshToken?: string) => Promise<void>;
+  updateUserProfile: (patch: Partial<MobileCustomerUser>) => Promise<void>;
   setApiBaseUrl: (url: string) => Promise<void>;
   clearSession: () => Promise<void>;
   logout: () => Promise<void>;
@@ -166,6 +167,14 @@ export const useMobileAuthStore = create<MobileAuthState>((set, get) => ({
     }));
   },
 
+  updateUserProfile: async (patch) => {
+    const current = get().user;
+    if (!current) return;
+    const next = { ...current, ...patch };
+    await AsyncStorage.setItem(STORAGE_USER_KEY, JSON.stringify(next));
+    set({ user: next });
+  },
+
   setApiBaseUrl: async (url) => {
     const cleaned = url.trim().replace(/\/+$/, '') || DEFAULT_API_BASE;
     await AsyncStorage.setItem(STORAGE_API_KEY, cleaned);
@@ -175,6 +184,7 @@ export const useMobileAuthStore = create<MobileAuthState>((set, get) => ({
   clearSession: async () => {
     await Promise.all([
       AsyncStorage.removeItem(STORAGE_USER_KEY),
+      AsyncStorage.removeItem('gso_mobile_last_address'),
       saveRefreshSecurely(null),
     ]);
     set({ accessToken: null, refreshToken: null, user: null });

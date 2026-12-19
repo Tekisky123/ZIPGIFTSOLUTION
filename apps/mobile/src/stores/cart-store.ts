@@ -18,10 +18,14 @@ export interface MobileCartItem {
 
 interface MobileCartState {
   items: MobileCartItem[];
+  appliedCouponCode: string | null;
+  spinModalOpen: boolean;
   addItem: (item: MobileCartItem) => void;
   updateQty: (variantId: string, quantity: number) => void;
   toggleGiftWrap: (variantId: string) => void;
   removeItem: (variantId: string) => void;
+  setAppliedCouponCode: (code: string | null) => void;
+  setSpinModalOpen: (open: boolean) => void;
   clear: () => void;
 }
 
@@ -29,6 +33,8 @@ export const useMobileCartStore = create<MobileCartState>()(
   persist(
     (set) => ({
       items: [],
+      appliedCouponCode: null,
+      spinModalOpen: false,
       addItem: (item) =>
         set((state) => {
           const existing = state.items.find((i) => i.variantId === item.variantId);
@@ -65,11 +71,17 @@ export const useMobileCartStore = create<MobileCartState>()(
         })),
       removeItem: (variantId) =>
         set((state) => ({ items: state.items.filter((i) => i.variantId !== variantId) })),
-      clear: () => set({ items: [] }),
+      setAppliedCouponCode: (code) => set({ appliedCouponCode: code }),
+      setSpinModalOpen: (open) => set({ spinModalOpen: open }),
+      clear: () => set({ items: [], appliedCouponCode: null }),
     }),
     {
       name: 'gso_mobile_cart',
       storage: createJSONStorage(() => AsyncStorage),
+      partialize: (state) => ({
+        items: state.items,
+        appliedCouponCode: state.appliedCouponCode,
+      }),
     },
   ),
 );

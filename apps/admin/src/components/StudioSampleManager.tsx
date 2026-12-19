@@ -268,6 +268,30 @@ export function StudioSampleManager() {
               : '+ Choose Sample Photo or Video from Computer / Phone'}
           </button>
 
+          <div className="grid gap-2 sm:grid-cols-[1fr_110px]">
+            <input
+              type="text"
+              value={mediaUrl}
+              onChange={(e) => {
+                const next = e.target.value;
+                setMediaUrl(next);
+                if (/\.(mp4|webm|mov)(\?|$)/i.test(next)) {
+                  setMediaType('VIDEO');
+                }
+              }}
+              placeholder="Or paste hosted Image / MP4 Video URL (https://...)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-normal"
+            />
+            <select
+              value={mediaType}
+              onChange={(e) => setMediaType(e.target.value as 'IMAGE' | 'VIDEO')}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-semibold text-navy-900"
+            >
+              <option value="IMAGE">Photo</option>
+              <option value="VIDEO">Video</option>
+            </select>
+          </div>
+
           {mediaUrl && (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-navy-950 p-2">
               {mediaType === 'VIDEO' ? (

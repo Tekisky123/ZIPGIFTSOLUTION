@@ -18,6 +18,7 @@ import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import { DEPARTMENT_IMAGES, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
+import { useMobileCartStore } from '../stores/cart-store';
 import { COLORS } from '../theme/colors';
 import {
   getProductAvailableQty,
@@ -80,6 +81,8 @@ const FOCUSED_SLUGS = new Set([
 
 export function HomeScreen({ navigation }: Props) {
   const user = useMobileAuthStore((s) => s.user);
+  const appliedCouponCode = useMobileCartStore((s) => s.appliedCouponCode);
+  const setSpinModalOpen = useMobileCartStore((s) => s.setSpinModalOpen);
   const [activeHero, setActiveHero] = useState(0);
   const [activeSale, setActiveSale] = useState(0);
   const [categories, setCategories] = useState<MobileCategory[]>([]);
@@ -145,11 +148,13 @@ export function HomeScreen({ navigation }: Props) {
   const stockedProducts = products.filter((p) => getProductAvailableQty(p) > 0);
   const displayProducts = stockedProducts.length > 0 ? stockedProducts : products;
 
-  function openAction(target: 'shop' | 'hamper' | 'party') {
+  function openAction(target: 'shop' | 'hamper' | 'party' | 'samples') {
     if (target === 'shop') {
       navigation.navigate('ShopTab', undefined);
     } else if (target === 'hamper') {
       navigation.navigate('CustomTab', { initialMode: 'hamper' });
+    } else if (target === 'samples') {
+      navigation.navigate('CustomTab', { initialMode: 'samples' });
     } else {
       navigation.navigate('CustomTab', { initialMode: 'party' });
     }
@@ -270,14 +275,71 @@ export function HomeScreen({ navigation }: Props) {
             <Text style={styles.quickTileSub}>3–4 Hr Venue Team</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => navigation.navigate('TrackOrder')}
+            onPress={() => navigation.navigate(user ? 'Orders' : 'TrackOrder')}
             style={styles.quickTile}
           >
-            <Ionicons name="location-outline" size={20} color={COLORS.gold600} />
-            <Text style={styles.quickTileTitle}>Track Order</Text>
-            <Text style={styles.quickTileSub}>WhatsApp &amp; SMS Live</Text>
+            <Ionicons
+              name={user ? 'receipt-outline' : 'location-outline'}
+              size={20}
+              color={COLORS.gold600}
+            />
+            <Text style={styles.quickTileTitle}>{user ? 'My Orders' : 'Track Order'}</Text>
+            <Text style={styles.quickTileSub}>
+              {user ? 'Status & GST Bills' : 'WhatsApp & SMS Live'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setSpinModalOpen(true)}
+            style={[styles.quickTile, styles.spinQuickTile]}
+          >
+            <Ionicons name="gift" size={20} color={COLORS.gold400} />
+            <Text style={[styles.quickTileTitle, { color: COLORS.white }]}>Spin &amp; Win</Text>
+            <Text style={[styles.quickTileSub, { color: COLORS.gold400 }]}>
+              {appliedCouponCode ? appliedCouponCode : 'Win Coupon'}
+            </Text>
           </TouchableOpacity>
         </View>
+
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => openAction('samples')}
+          style={[styles.saleStrip, { marginTop: 10, backgroundColor: COLORS.navy950, borderColor: COLORS.gold500, borderWidth: 1 }]}
+        >
+          <View style={styles.saleTag}>
+            <Text style={styles.saleTagText}>DELIVERED WORK</Text>
+          </View>
+          <Text style={styles.saleHeadline} numberOfLines={2}>
+            See real delivered hamper photos &amp; videos for custom gift ideas
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={COLORS.gold400} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => setSpinModalOpen(true)}
+          style={styles.offersCard}
+        >
+          <View style={styles.offersHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.eyebrow}>LUCKY WHEEL REWARD</Text>
+              <Text style={styles.offersTitle}>
+                {appliedCouponCode
+                  ? `Unlocked Offer: ${appliedCouponCode} ✓`
+                  : 'Spin & Win Exclusive Gift Offer'}
+              </Text>
+              <Text style={styles.offersSub}>
+                {appliedCouponCode
+                  ? 'Auto-applied to your bag — ready for checkout.'
+                  : 'Spin once every 24h to reveal a secret discount or free gift wrap.'}
+              </Text>
+            </View>
+            <View style={styles.spinSmallBtn}>
+              <Text style={styles.spinSmallBtnText}>
+                {appliedCouponCode ? 'View Offer →' : 'Spin Wheel →'}
+              </Text>
+            </View>
+          </View>
+        </TouchableOpacity>
 
         <View style={styles.sectionHeader}>
           <View>
@@ -544,6 +606,33 @@ const styles = StyleSheet.create({
   },
   quickTileTitle: { color: COLORS.navy900, fontWeight: '700', fontSize: 12, marginTop: 6 },
   quickTileSub: { color: COLORS.slate500, fontSize: 10, marginTop: 2 },
+  spinQuickTile: {
+    backgroundColor: COLORS.navy900,
+    borderColor: COLORS.gold500,
+  },
+  offersCard: {
+    marginTop: 14,
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+  },
+  offersHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  offersTitle: { color: COLORS.navy900, fontSize: 15, fontWeight: '800', marginTop: 1 },
+  offersSub: { color: COLORS.slate500, fontSize: 11, marginTop: 2 },
+  spinSmallBtn: {
+    backgroundColor: COLORS.navy900,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  spinSmallBtnText: { color: COLORS.gold400, fontSize: 11, fontWeight: '800' },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'flex-end',

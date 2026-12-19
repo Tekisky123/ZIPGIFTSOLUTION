@@ -7,6 +7,15 @@ export const HERO_BANNER_IMAGES = {
   surpriseGifts: require('../../assets/banners/surprise-gifts-slide.jpg') as ImageSourcePropType,
 } as const;
 
+export const DELIVERED_SAMPLE_IMAGES = {
+  resinArt: require('../../assets/banners/resin-art-sample.jpg') as ImageSourcePropType,
+  handmadeCard: require('../../assets/banners/handmade-card-sample.jpg') as ImageSourcePropType,
+  customHamper: require('../../assets/banners/custom-hamper-card.jpg') as ImageSourcePropType,
+  surpriseGifts: require('../../assets/banners/surprise-gifts-slide.jpg') as ImageSourcePropType,
+  weddingHamper: require('../../assets/banners/wedding-culture-traditions.jpg') as ImageSourcePropType,
+  partySetup: require('../../assets/banners/party-decor-setup.jpg') as ImageSourcePropType,
+} as const;
+
 export const DEPARTMENT_IMAGES: Record<string, ImageSourcePropType> = {
   'wedding-culture-traditions': require('../../assets/banners/wedding-culture-traditions.jpg') as ImageSourcePropType,
   'mr-doctor-gifting': require('../../assets/banners/mr-doctor-gifting.jpg') as ImageSourcePropType,

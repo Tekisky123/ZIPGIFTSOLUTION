@@ -174,6 +174,7 @@ export const CatalogService = {
     status?: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
     minPrice?: number;
     maxPrice?: number;
+    inStockOnly?: boolean;
   }) {
     const where: Prisma.ProductWhereInput = {
       deletedAt: null,
@@ -209,13 +210,34 @@ export const CatalogService = {
       ];
     }
 
-    if (params.minPrice !== undefined || params.maxPrice !== undefined) {
+    if (params.minPrice !== undefined || params.maxPrice !== undefined || params.inStockOnly) {
       where.variants = {
         some: {
-          sellingPrice: {
-            ...(params.minPrice !== undefined ? { gte: new Prisma.Decimal(params.minPrice) } : {}),
-            ...(params.maxPrice !== undefined ? { lte: new Prisma.Decimal(params.maxPrice) } : {}),
-          },
+          deletedAt: null,
+          ...(params.minPrice !== undefined || params.maxPrice !== undefined
+            ? {
+                sellingPrice: {
+                  ...(params.minPrice !== undefined
+                    ? { gte: new Prisma.Decimal(params.minPrice) }
+                    : {}),
+                  ...(params.maxPrice !== undefined
+                    ? { lte: new Prisma.Decimal(params.maxPrice) }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(params.inStockOnly
+            ? {
+                isActive: true,
+                inventoryBalances: {
+                  some: {
+                    availableQty: { gt: 0 },
+                    branch: { isDefault: true, isActive: true, deletedAt: null },
+                    warehouse: { isDamagedBin: false, isActive: true },
+                  },
+                },
+              }
+            : {}),
         },
       };
     }

@@ -127,6 +127,10 @@ export const catalogFilterQuerySchema = paginationQuerySchema.extend({
   status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']).optional(),
   minPrice: z.coerce.number().min(0).optional(),
   maxPrice: z.coerce.number().min(0).optional(),
+  inStockOnly: z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .transform((v) => v === true || v === 'true' || v === '1')
+    .optional(),
 });
 
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;

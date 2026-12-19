@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,28 +13,19 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatApiError, mobileApiFetch } from '../lib/api';
+import { OrderBillCard, type BillOrderSummary } from '../components/OrderBillCard';
 import type { RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
 import { COLORS } from '../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'TrackOrder'>;
 
-interface TrackedOrder {
-  orderNumber: string;
-  status: string;
-  paymentMode?: string;
-  paymentStatus?: string;
-  grandTotal: string;
+interface TrackedOrder extends BillOrderSummary {
   statusHistory?: Array<{
     id?: string;
     toStatus: string;
     note: string | null;
     createdAt: string;
-  }>;
-  items?: Array<{
-    productNameSnapshot: string;
-    quantity: string | number;
-    lineTotal: string;
   }>;
   shipments?: Array<{
     courierName: string | null;
@@ -58,11 +51,15 @@ export function TrackOrderScreen({ route }: Props) {
   const [phone, setPhone] = useState(user?.phone?.replace(/^\+91/, '') ?? '');
   const [tracked, setTracked] = useState<TrackedOrder | null>(null);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const lookupOrder = useCallback(async (num: string, mobile?: string) => {
     const cleanNum = num.trim();
+    setErrorMsg(null);
     if (!cleanNum) {
-      Alert.alert('Order Number', 'Enter your order number (e.g. GSO-...).');
+      const msg = 'Enter your order number (e.g. GSO-...).';
+      setErrorMsg(msg);
+      if (Platform.OS !== 'web') Alert.alert('Order Number', msg);
       return;
     }
     setLoading(true);
@@ -73,7 +70,9 @@ export function TrackOrderScreen({ route }: Props) {
         `/storefront/track/${encodeURIComponent(cleanNum)}${qs}`,
       );
       if (!res.success || !res.data) {
-        Alert.alert('Not Found', formatApiError(res.error, 'Check order number & phone.'));
+        const msg = formatApiError(res.error, 'Check order number & phone.');
+        setErrorMsg(msg);
+        if (Platform.OS !== 'web') Alert.alert('Not Found', msg);
         setTracked(null);
         return;
       }
@@ -90,6 +89,7 @@ export function TrackOrderScreen({ route }: Props) {
     }
   }, [route.params?.orderNumber, user?.phone, lookupOrder]);
 
+  const hasPresetOrder = Boolean(route.params?.orderNumber);
   const currentIdx = tracked
     ? TIMELINE_STEPS.findIndex((s) => s.key === tracked.status)
     : -1;
@@ -100,39 +100,62 @@ export function TrackOrderScreen({ route }: Props) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
-          <Text style={styles.title}>Track Gift Order</Text>
-          <TextInput
-            placeholder="Order Number (e.g. GSO-XXXXXX)"
-            value={orderNumber}
-            onChangeText={setOrderNumber}
-            autoCapitalize="characters"
-            style={styles.input}
-          />
-          <TextInput
-            placeholder={
-              user ? 'Mobile Number (Optional when signed in)' : '10-digit Mobile Number *'
-            }
-            value={phone}
-            onChangeText={setPhone}
-            keyboardType="phone-pad"
-            maxLength={10}
-            style={styles.input}
-          />
-          <TouchableOpacity
-            onPress={() => void lookupOrder(orderNumber, phone)}
-            disabled={loading}
-            style={[styles.btn, loading && { opacity: 0.65 }]}
-          >
-            <Text style={styles.btnText}>{loading ? 'Checking...' : 'Track Order →'}</Text>
-          </TouchableOpacity>
-        </View>
+        {!hasPresetOrder ? (
+          <View style={styles.card}>
+            <Text style={styles.title}>Track Gift Order</Text>
+            <TextInput
+              placeholder="Order Number (e.g. GSO-XXXXXX)"
+              value={orderNumber}
+              onChangeText={setOrderNumber}
+              autoCapitalize="characters"
+              style={styles.input}
+            />
+            <TextInput
+              placeholder={
+                user ? 'Mobile Number (Optional when signed in)' : '10-digit Mobile Number *'
+              }
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              maxLength={10}
+              style={styles.input}
+            />
+            <TouchableOpacity
+              onPress={() => void lookupOrder(orderNumber, phone)}
+              disabled={loading}
+              style={[styles.btn, loading && { opacity: 0.65 }]}
+            >
+              <Text style={styles.btnText}>{loading ? 'Checking...' : 'Track Order →'}</Text>
+            </TouchableOpacity>
+            {errorMsg ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{errorMsg}</Text>
+              </View>
+            ) : null}
+          </View>
+        ) : loading && !tracked ? (
+          <ActivityIndicator size="large" color={COLORS.navy900} style={{ marginTop: 28 }} />
+        ) : errorMsg && !tracked ? (
+          <View style={styles.card}>
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{errorMsg}</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => void lookupOrder(orderNumber, phone)}
+              style={styles.btn}
+            >
+              <Text style={styles.btnText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         {tracked ? (
           <>
             <View style={styles.card}>
               <View style={styles.headerRow}>
-                <Text style={styles.orderTitle}>Order {tracked.orderNumber}</Text>
+                <Text selectable style={styles.orderTitle}>
+                  Tracking ID: {tracked.orderNumber}
+                </Text>
                 <View
                   style={[
                     styles.statusPill,
@@ -181,19 +204,7 @@ export function TrackOrderScreen({ route }: Props) {
               </View>
             </View>
 
-            {tracked.items && tracked.items.length > 0 ? (
-              <View style={styles.card}>
-                <Text style={styles.subCardTitle}>Items ({tracked.items.length})</Text>
-                {tracked.items.map((it, idx) => (
-                  <View key={`${it.productNameSnapshot}-${idx}`} style={styles.itemRow}>
-                    <Text style={styles.itemName} numberOfLines={2}>
-                      {it.productNameSnapshot} × {Number(it.quantity)}
-                    </Text>
-                    <Text style={styles.itemPrice}>₹{it.lineTotal}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
+            <OrderBillCard order={tracked} lookupPhone={phone} />
 
             {tracked.statusHistory && tracked.statusHistory.length > 0 ? (
               <View style={styles.card}>
@@ -220,7 +231,14 @@ export function TrackOrderScreen({ route }: Props) {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.cream },
-  scroll: { padding: 14, gap: 14, paddingBottom: 32 },
+  scroll: {
+    padding: 16,
+    gap: 14,
+    paddingBottom: 32,
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+  },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -289,4 +307,12 @@ const styles = StyleSheet.create({
   historyStatus: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
   historyNote: { fontSize: 11, color: COLORS.slate700 },
   historyTime: { fontSize: 10, color: COLORS.slate400 },
+  errorBox: {
+    backgroundColor: COLORS.rose50,
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.rose700,
+  },
+  errorText: { fontSize: 12, fontWeight: '700', color: COLORS.rose700 },
 });

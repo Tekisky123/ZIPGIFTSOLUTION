@@ -1,16 +1,23 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { NavigationContainer } from '@react-navigation/native';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { CustomerTabParamList, RootStackParamList } from './src/navigation/types';
 import { AccountScreen } from './src/screens/AccountScreen';
+import {
+  EditProfileScreen,
+  MyReviewsScreen,
+  RemindersScreen,
+  SavedAddressesScreen,
+} from './src/screens/AccountSubScreens';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { CartScreen } from './src/screens/CartScreen';
 import { CheckoutScreen } from './src/screens/CheckoutScreen';
 import { CustomScreen } from './src/screens/CustomScreen';
+import { HelpCenterScreen } from './src/screens/HelpCenterScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { ProductDetailScreen } from './src/screens/ProductDetailScreen';
@@ -21,9 +28,11 @@ import { useMobileAuthStore } from './src/stores/auth-store';
 import { useMobileCartStore } from './src/stores/cart-store';
 import { useMobileWishlistStore } from './src/stores/wishlist-store';
 import { COLORS } from './src/theme/colors';
+import { SpinOfferModal } from './src/components/SpinOfferModal';
 
 const Tab = createBottomTabNavigator<CustomerTabParamList>();
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 function CustomerTabs() {
   const cartCount = useMobileCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
@@ -69,6 +78,7 @@ function CustomerTabs() {
 export default function App() {
   const hydrateAuth = useMobileAuthStore((s) => s.hydrate);
   const syncWishlist = useMobileWishlistStore((s) => s.syncFromServer);
+  const [currentRoute, setCurrentRoute] = useState<string>('HomeTab');
 
   useEffect(() => {
     void hydrateAuth().then(() => syncWishlist());
@@ -77,7 +87,17 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
-      <NavigationContainer>
+      <NavigationContainer
+        ref={navigationRef}
+        onReady={() => {
+          const name = navigationRef.getCurrentRoute()?.name;
+          if (name) setCurrentRoute(name);
+        }}
+        onStateChange={() => {
+          const name = navigationRef.getCurrentRoute()?.name;
+          if (name) setCurrentRoute(name);
+        }}
+      >
         <Stack.Navigator
           screenOptions={{
             headerStyle: { backgroundColor: COLORS.navy900 },
@@ -104,8 +124,34 @@ export default function App() {
             options={{ title: 'Sign In / Register' }}
           />
           <Stack.Screen name="Wishlist" component={WishlistScreen} options={{ title: 'Wishlist' }} />
+          <Stack.Screen
+            name="EditProfile"
+            component={EditProfileScreen}
+            options={{ title: 'My Profile' }}
+          />
+          <Stack.Screen
+            name="SavedAddresses"
+            component={SavedAddressesScreen}
+            options={{ title: 'Saved Addresses' }}
+          />
+          <Stack.Screen
+            name="MyReviews"
+            component={MyReviewsScreen}
+            options={{ title: 'My Reviews' }}
+          />
+          <Stack.Screen
+            name="Reminders"
+            component={RemindersScreen}
+            options={{ title: 'Occasion Reminders' }}
+          />
+          <Stack.Screen
+            name="HelpCenter"
+            component={HelpCenterScreen}
+            options={{ title: 'Help, Legal & Licenses' }}
+          />
         </Stack.Navigator>
       </NavigationContainer>
+      <SpinOfferModal currentRoute={currentRoute} />
     </SafeAreaProvider>
   );
 }

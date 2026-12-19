@@ -174,6 +174,7 @@ authRouter.post(
 
 authRouter.post(
   '/reset-password',
+  rateLimitMiddleware({ prefix: 'auth_reset', maxRequests: 10, windowSeconds: 60 }),
   validateRequest({ body: resetPasswordSchema }),
   async (req, res, next) => {
     try {

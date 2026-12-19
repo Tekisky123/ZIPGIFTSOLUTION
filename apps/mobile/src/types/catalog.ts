@@ -42,9 +42,24 @@ export interface MobileProduct {
   variants: MobileProductVariant[];
 }
 
+export interface MobileProductReview {
+  id: string;
+  rating: number;
+  title?: string | null;
+  comment: string;
+  isVerifiedPurchase: boolean;
+  authorName: string;
+  createdAt: string;
+}
+
 export interface MobileProductDetailResponse {
   product: MobileProduct;
   recommendations?: MobileProduct[];
+  reviews?: MobileProductReview[];
+  reviewSummary?: {
+    averageRating: number;
+    reviewCount: number;
+  };
 }
 
 export interface IndianStateOption {

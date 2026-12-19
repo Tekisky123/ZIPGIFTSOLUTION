@@ -109,6 +109,17 @@ export const createCouponSchema = z.object({
 
 export const updateCouponSchema = createCouponSchema.partial();
 
+export const updateCustomerProfileSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required').max(120),
+});
+
+export const upsertProductReviewSchema = z.object({
+  productId: uuidSchema,
+  rating: z.coerce.number().int().min(1).max(5),
+  title: z.string().trim().max(120).optional(),
+  comment: z.string().trim().min(3, 'Please write a short review').max(1000),
+});
+
 export type CartItemInput = z.infer<typeof cartItemInputSchema>;
 export type CustomerAddressInput = z.infer<typeof customerAddressInputSchema>;
 export type ReminderEventInput = z.infer<typeof reminderEventInputSchema>;
@@ -118,3 +129,5 @@ export type ApproveCustomQuoteInput = z.infer<typeof approveCustomQuoteSchema>;
 export type ConfirmCustomQuoteOrderInput = z.infer<typeof confirmCustomQuoteOrderSchema>;
 export type CreateCouponInput = z.infer<typeof createCouponSchema>;
 export type UpdateCouponInput = z.infer<typeof updateCouponSchema>;
+export type UpdateCustomerProfileInput = z.infer<typeof updateCustomerProfileSchema>;
+export type UpsertProductReviewInput = z.infer<typeof upsertProductReviewSchema>;

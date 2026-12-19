@@ -5,6 +5,8 @@ import type {
   CustomerAddressInput,
   OnlineCheckoutInput,
   ReminderEventInput,
+  UpdateCustomerProfileInput,
+  UpsertProductReviewInput,
 } from '@gso/validations';
 import { InventoryLedgerService } from '../inventory/inventory.ledger.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -53,6 +55,17 @@ export const StorefrontService = {
       take: 4,
     });
 
+    const reviews = await prisma.productReview.findMany({
+      where: { productId: product.id },
+      include: { customer: { select: { fullName: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    const avgRating =
+      reviews.length > 0
+        ? Number((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1))
+        : 0;
+
     return {
       product: {
         ...product,
@@ -62,6 +75,19 @@ export const StorefrontService = {
         })),
       },
       recommendations,
+      reviews: reviews.map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        title: r.title,
+        comment: r.comment,
+        isVerifiedPurchase: r.isVerifiedPurchase,
+        authorName: r.customer.fullName,
+        createdAt: r.createdAt,
+      })),
+      reviewSummary: {
+        averageRating: avgRating,
+        reviewCount: reviews.length,
+      },
     };
   },
 
@@ -156,6 +182,231 @@ export const StorefrontService = {
       data: {
         customerId,
         ...input,
+      },
+    });
+  },
+
+  async setDefaultAddress(userId: string, addressId: string) {
+    const customerId = await this.getCustomerProfileId(userId);
+    const addr = await prisma.customerAddress.findFirst({
+      where: { id: addressId, customerId },
+    });
+    if (!addr) {
+      throw new AppError('Address not found', 404, ErrorCodes.NOT_FOUND);
+    }
+    await prisma.$transaction([
+      prisma.customerAddress.updateMany({
+        where: { customerId },
+        data: { isDefault: false },
+      }),
+      prisma.customerAddress.update({
+        where: { id: addressId },
+        data: { isDefault: true },
+      }),
+    ]);
+    return { updated: true };
+  },
+
+  async deleteAddress(userId: string, addressId: string) {
+    const customerId = await this.getCustomerProfileId(userId);
+    const addr = await prisma.customerAddress.findFirst({
+      where: { id: addressId, customerId },
+    });
+    if (!addr) {
+      throw new AppError('Address not found', 404, ErrorCodes.NOT_FOUND);
+    }
+    await prisma.customerAddress.delete({ where: { id: addressId } });
+    if (addr.isDefault) {
+      const next = await prisma.customerAddress.findFirst({
+        where: { customerId },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (next) {
+        await prisma.customerAddress.update({
+          where: { id: next.id },
+          data: { isDefault: true },
+        });
+      }
+    }
+    return { deleted: true };
+  },
+
+  async getProfile(userId: string) {
+    const profile = await prisma.customerProfile.findUnique({
+      where: { userId },
+      include: {
+        user: { select: { id: true, email: true, phone: true, fullName: true, createdAt: true } },
+        _count: {
+          select: {
+            orders: true,
+            addresses: true,
+            reviews: true,
+            reminders: true,
+            wishlistItems: true,
+          },
+        },
+      },
+    });
+    if (!profile || !profile.user) {
+      throw new AppError('Customer profile not found', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const confirmedSum = await prisma.order.aggregate({
+      where: {
+        customerId: profile.id,
+        status: { notIn: ['ORDER_PLACED', 'PAYMENT_VERIFICATION', 'CANCELLED'] },
+      },
+      _sum: { grandTotal: true },
+    });
+    const earnedPoints = Math.floor(Number(confirmedSum._sum.grandTotal ?? 0) / 100);
+    const loyaltyPoints = Math.max(profile.loyaltyPoints, earnedPoints);
+    if (earnedPoints > profile.loyaltyPoints) {
+      await prisma.customerProfile
+        .update({ where: { id: profile.id }, data: { loyaltyPoints: earnedPoints } })
+        .catch(() => undefined);
+    }
+
+    return {
+      id: profile.user.id,
+      fullName: profile.user.fullName,
+      email: profile.user.email,
+      phone: profile.user.phone,
+      loyaltyPoints,
+      memberSince: profile.user.createdAt,
+      counts: profile._count,
+    };
+  },
+
+  async updateProfile(userId: string, input: UpdateCustomerProfileInput) {
+    const updated = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: {
+          fullName: input.fullName,
+        },
+        select: { id: true, email: true, phone: true, fullName: true, userType: true },
+      });
+      await tx.customerProfile.updateMany({
+        where: { userId },
+        data: {
+          fullName: input.fullName,
+        },
+      });
+      return user;
+    });
+
+    return updated;
+  },
+
+  async listCustomerReviews(userId: string) {
+    const customerId = await this.getCustomerProfileId(userId);
+    const [myReviews, orderedItems] = await Promise.all([
+      prisma.productReview.findMany({
+        where: { customerId },
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              images: { take: 1, orderBy: { sortOrder: 'asc' } },
+            },
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      prisma.orderItem.findMany({
+        where: {
+          order: { customerId, status: { not: 'CANCELLED' } },
+        },
+        select: {
+          variant: {
+            select: {
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  slug: true,
+                  images: { take: 1, orderBy: { sortOrder: 'asc' } },
+                },
+              },
+            },
+          },
+        },
+        orderBy: { order: { createdAt: 'desc' } },
+      }),
+    ]);
+
+    const reviewedProductIds = new Set(myReviews.map((r) => r.productId));
+    const pendingMap = new Map<
+      string,
+      { id: string; name: string; slug: string; imageUrl: string | null }
+    >();
+    for (const item of orderedItems) {
+      const prod = item.variant?.product;
+      if (prod && !reviewedProductIds.has(prod.id) && !pendingMap.has(prod.id)) {
+        pendingMap.set(prod.id, {
+          id: prod.id,
+          name: prod.name,
+          slug: prod.slug,
+          imageUrl: prod.images[0]?.url ?? null,
+        });
+      }
+    }
+
+    return {
+      reviews: myReviews.map((r) => ({
+        id: r.id,
+        productId: r.productId,
+        productName: r.product.name,
+        productSlug: r.product.slug,
+        productImage: r.product.images[0]?.url ?? null,
+        rating: r.rating,
+        title: r.title,
+        comment: r.comment,
+        isVerifiedPurchase: r.isVerifiedPurchase,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      })),
+      pendingProducts: Array.from(pendingMap.values()),
+    };
+  },
+
+  async upsertReview(userId: string, input: UpsertProductReviewInput) {
+    const customerId = await this.getCustomerProfileId(userId);
+    const product = await prisma.product.findFirst({
+      where: { id: input.productId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!product) {
+      throw new AppError('Product not found', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const purchaseMatch = await prisma.orderItem.findFirst({
+      where: {
+        variant: { productId: input.productId },
+        order: { customerId, status: { not: 'CANCELLED' } },
+      },
+      select: { id: true },
+    });
+
+    return prisma.productReview.upsert({
+      where: {
+        productId_customerId: { productId: input.productId, customerId },
+      },
+      create: {
+        productId: input.productId,
+        customerId,
+        rating: input.rating,
+        title: input.title?.trim() || null,
+        comment: input.comment.trim(),
+        isVerifiedPurchase: Boolean(purchaseMatch),
+      },
+      update: {
+        rating: input.rating,
+        title: input.title?.trim() || null,
+        comment: input.comment.trim(),
+        isVerifiedPurchase: Boolean(purchaseMatch),
       },
     });
   },
@@ -518,6 +769,38 @@ export const StorefrontService = {
       });
     });
 
+    try {
+      const existingAddresses = await prisma.customerAddress.findMany({
+        where: { customerId },
+        select: { id: true, line1: true, pincode: true },
+      });
+      const normalizedLine1 = input.shippingAddress.line1.trim().toLowerCase();
+      const alreadySaved = existingAddresses.some(
+        (addr) =>
+          addr.line1.trim().toLowerCase() === normalizedLine1 &&
+          addr.pincode === input.shippingAddress.pincode,
+      );
+      if (!alreadySaved) {
+        await prisma.customerAddress.create({
+          data: {
+            customerId,
+            label: input.shippingAddress.label || 'Home',
+            recipientName: input.shippingAddress.recipientName,
+            phone: input.shippingAddress.phone,
+            line1: input.shippingAddress.line1,
+            line2: input.shippingAddress.line2,
+            city: input.shippingAddress.city,
+            state: input.shippingAddress.state,
+            stateCode: input.shippingAddress.stateCode,
+            pincode: input.shippingAddress.pincode,
+            isDefault: existingAddresses.length === 0,
+          },
+        });
+      }
+    } catch {
+      // Best-effort address save; never block order confirmation
+    }
+
     let notificationSummary: {
       trackingUrl: string;
       channels: Array<{ channel: string; status: string; messageText?: string | null }>;
@@ -551,7 +834,25 @@ export const StorefrontService = {
     const customerId = await this.getCustomerProfileId(userId);
     return prisma.order.findMany({
       where: { customerId, channel: 'ONLINE' },
-      include: { items: true, statusHistory: true, shipments: true, invoice: true },
+      include: {
+        items: {
+          include: {
+            variant: {
+              select: {
+                product: {
+                  select: {
+                    slug: true,
+                    images: { take: 1, orderBy: { sortOrder: 'asc' }, select: { url: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        statusHistory: true,
+        shipments: true,
+        invoice: true,
+      },
       orderBy: { createdAt: 'desc' },
     });
   },
@@ -563,12 +864,32 @@ export const StorefrontService = {
         customer: { select: { userId: true, fullName: true, phone: true } },
         items: {
           select: {
+            skuSnapshot: true,
             productNameSnapshot: true,
             quantity: true,
+            unitMrp: true,
+            unitSellingPrice: true,
+            discountAmount: true,
+            cgstAmount: true,
+            sgstAmount: true,
+            igstAmount: true,
             lineTotal: true,
             giftWrapFee: true,
+            giftMessage: true,
+            customNameText: true,
+            variant: {
+              select: {
+                product: {
+                  select: {
+                    slug: true,
+                    images: { take: 1, orderBy: { sortOrder: 'asc' }, select: { url: true } },
+                  },
+                },
+              },
+            },
           },
         },
+        invoice: { select: { invoiceNumber: true, issuedAt: true } },
         statusHistory: { orderBy: { createdAt: 'asc' } },
         shipments: { orderBy: { createdAt: 'desc' } },
       },

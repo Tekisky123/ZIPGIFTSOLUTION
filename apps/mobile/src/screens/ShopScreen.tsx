@@ -3,8 +3,8 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
+  Platform,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,6 +16,7 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { CategoryFilterBar } from '../components/CategoryFilterBar';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
 import { useMobileWishlistStore } from '../stores/wishlist-store';
@@ -38,7 +39,6 @@ export function ShopScreen({ navigation, route }: Props) {
   const [categories, setCategories] = useState<MobileCategory[]>([]);
   const [products, setProducts] = useState<MobileProduct[]>([]);
   const [search, setSearch] = useState(route.params?.search ?? '');
-  const [selectedMainId, setSelectedMainId] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState(route.params?.categoryId ?? '');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -47,7 +47,6 @@ export function ShopScreen({ navigation, route }: Props) {
   useEffect(() => {
     if (route.params?.categoryId !== undefined) {
       setSelectedCategoryId(route.params.categoryId);
-      setSelectedMainId(route.params.categoryId);
     }
     if (route.params?.search !== undefined) {
       setSearch(route.params.search);
@@ -87,14 +86,6 @@ export function ShopScreen({ navigation, route }: Props) {
     void loadProducts();
   }, [loadProducts]);
 
-  const topCategories = categories.filter((c) => !c.parentId && c.slug !== 'test');
-  const activeParentId =
-    categories.find((c) => c.id === selectedCategoryId)?.parentId ??
-    (topCategories.some((c) => c.id === selectedCategoryId) ? selectedCategoryId : selectedMainId);
-  const subcategories = activeParentId
-    ? categories.filter((c) => c.parentId === activeParentId)
-    : [];
-
   const sortedProducts = [...products].sort((a, b) => {
     const aStock = getProductAvailableQty(a) > 0 ? 1 : 0;
     const bStock = getProductAvailableQty(b) > 0 ? 1 : 0;
@@ -112,7 +103,10 @@ export function ShopScreen({ navigation, route }: Props) {
             onChangeText={setSearch}
             placeholder="Search hampers, teddy, watches..."
             placeholderTextColor={COLORS.slate400}
-            style={styles.searchInput}
+            style={[
+              styles.searchInput,
+              Platform.OS === 'web' && ({ outlineWidth: 0, outlineStyle: 'none' } as never),
+            ]}
           />
           {search.length > 0 ? (
             <TouchableOpacity onPress={() => setSearch('')}>
@@ -123,73 +117,12 @@ export function ShopScreen({ navigation, route }: Props) {
       </View>
 
       <View style={styles.filterContainer}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
-          <TouchableOpacity
-            onPress={() => {
-              setSelectedMainId('');
-              setSelectedCategoryId('');
-            }}
-            style={[styles.chip, !selectedCategoryId && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, !selectedCategoryId && styles.chipTextActive]}>
-              All Categories
-            </Text>
-          </TouchableOpacity>
-          {topCategories.map((cat) => {
-            const active = activeParentId === cat.id && selectedCategoryId !== '';
-            return (
-              <TouchableOpacity
-                key={cat.id}
-                onPress={() => {
-                  setSelectedMainId(cat.id);
-                  setSelectedCategoryId(cat.id);
-                }}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat.name}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {subcategories.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[styles.chipsScroll, { paddingTop: 4 }]}
-          >
-            <TouchableOpacity
-              onPress={() => setSelectedCategoryId(activeParentId)}
-              style={[
-                styles.subChip,
-                selectedCategoryId === activeParentId && styles.subChipActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.subChipText,
-                  selectedCategoryId === activeParentId && styles.subChipTextActive,
-                ]}
-              >
-                All in Department
-              </Text>
-            </TouchableOpacity>
-            {subcategories.map((sub) => {
-              const active = selectedCategoryId === sub.id;
-              return (
-                <TouchableOpacity
-                  key={sub.id}
-                  onPress={() => setSelectedCategoryId(sub.id)}
-                  style={[styles.subChip, active && styles.subChipActive]}
-                >
-                  <Text style={[styles.subChipText, active && styles.subChipTextActive]}>
-                    {sub.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+        <CategoryFilterBar
+          categories={categories}
+          selectedCategoryId={selectedCategoryId}
+          onSelectCategory={setSelectedCategoryId}
+          compactLimit={5}
+        />
       </View>
 
       {loading && !refreshing ? (
@@ -303,41 +236,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    height: 42,
     backgroundColor: COLORS.white,
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 8,
   },
-  searchInput: { flex: 1, fontSize: 13, color: COLORS.navy900 },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+    paddingVertical: 0,
+    fontSize: 13,
+    color: COLORS.navy900,
+  },
   filterContainer: {
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.slate200,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
-  chipsScroll: { paddingHorizontal: 14, gap: 8 },
-  chip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.slate200,
-    backgroundColor: COLORS.slate100,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  chipActive: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.navy900 },
-  chipTextActive: { color: COLORS.gold400 },
-  subChip: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.gold500,
-    backgroundColor: COLORS.gold50,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  subChipActive: { backgroundColor: COLORS.gold500 },
-  subChipText: { fontSize: 11, fontWeight: '600', color: COLORS.navy900 },
-  subChipTextActive: { fontWeight: '800', color: COLORS.navy950 },
   gridContent: { padding: 12, paddingBottom: 32 },
   gridRow: { justifyContent: 'space-between', marginBottom: 12 },
   errorBox: {

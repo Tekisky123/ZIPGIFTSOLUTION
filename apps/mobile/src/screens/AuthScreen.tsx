@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
   Alert,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +17,7 @@ import type { RootStackParamList } from '../navigation/types';
 import { type MobileCustomerUser, useMobileAuthStore } from '../stores/auth-store';
 import { useMobileWishlistStore } from '../stores/wishlist-store';
 import { COLORS } from '../theme/colors';
+import { MOBILE_INDIAN_STATES } from '../types/catalog';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Auth'>;
 
@@ -24,23 +27,105 @@ export function AuthScreen({ navigation, route }: Props) {
   const currentApi = useMobileAuthStore((s) => s.apiBaseUrl);
   const setApiBaseUrl = useMobileAuthStore((s) => s.setApiBaseUrl);
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [resetRequested, setResetRequested] = useState(false);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [addressLine1, setAddressLine1] = useState('');
+  const [city, setCity] = useState('Nanded');
+  const [stateCode, setStateCode] = useState('27');
+  const [showStatePicker, setShowStatePicker] = useState(false);
+  const [pincode, setPincode] = useState('431601');
   const [apiInput, setApiInput] = useState(currentApi);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const selectedState =
+    MOBILE_INDIAN_STATES.find((s) => s.code === stateCode) ?? MOBILE_INDIAN_STATES[0]!;
+
+  function showError(title: string, message: string) {
+    setErrorMsg(message);
+    if (Platform.OS !== 'web') {
+      Alert.alert(title, message);
+    }
+  }
 
   async function handleSubmit() {
+    setErrorMsg(null);
+    setSuccessMsg(null);
     if (apiInput.trim() && apiInput.trim() !== currentApi) {
       await setApiBaseUrl(apiInput);
     }
 
+    if (mode === 'forgot') {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        showError('Email Required', 'Enter your registered email address.');
+        return;
+      }
+      setLoading(true);
+      try {
+        if (!resetRequested) {
+          const res = await mobileApiFetch<{ sent: boolean }>(
+            '/auth/forgot-password',
+            {
+              method: 'POST',
+              body: JSON.stringify({ email: cleanEmail }),
+            },
+          );
+          if (!res.success) {
+            showError('Reset Failed', formatApiError(res.error, 'Could not send reset email.'));
+            return;
+          }
+          setResetToken('');
+          setResetRequested(true);
+          setSuccessMsg(
+            `If an account exists for ${cleanEmail}, a 6-digit reset code was sent to your email. Check Inbox or Spam.`,
+          );
+        } else {
+          if (resetToken.trim().length < 6) {
+            showError('Code Required', 'Enter the 6-digit verification code sent to your email.');
+            return;
+          }
+          if (password.length < 8 || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+            showError(
+              'Weak Password',
+              'Password must be at least 8 characters and include at least 1 uppercase letter and 1 number.',
+            );
+            return;
+          }
+          const res = await mobileApiFetch('/auth/reset-password', {
+            method: 'POST',
+            body: JSON.stringify({
+              email: cleanEmail,
+              token: resetToken.trim(),
+              newPassword: password,
+            }),
+          });
+          if (!res.success) {
+            showError('Reset Failed', formatApiError(res.error, 'Invalid or expired reset code.'));
+            return;
+          }
+          setPassword('');
+          setResetToken('');
+          setResetRequested(false);
+          setMode('login');
+          setSuccessMsg('Password reset successfully. Sign in with your new password.');
+        }
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (mode === 'login') {
       if (identifier.trim().length < 3 || password.length < 8) {
-        Alert.alert(
+        showError(
           'Missing Details',
           'Enter your email or 10-digit mobile number and password (at least 8 characters).',
         );
@@ -50,19 +135,30 @@ export function AuthScreen({ navigation, route }: Props) {
       const cleanPhone = phone.replace(/\D/g, '').slice(-10);
       const cleanEmail = email.trim().toLowerCase();
       if (fullName.trim().length < 2) {
-        Alert.alert('Invalid Name', 'Please enter your full name.');
+        showError('Invalid Name', 'Please enter your full name.');
         return;
       }
       if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
-        Alert.alert('Invalid Mobile', 'Enter a valid 10-digit Indian mobile number.');
+        showError('Invalid Mobile', 'Enter a valid 10-digit Indian mobile number.');
         return;
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        Alert.alert('Email Required', 'Please enter a valid email address for order receipts.');
+        showError('Email Required', 'Please enter a valid email address for order receipts.');
+        return;
+      }
+      if (
+        addressLine1.trim().length < 3 ||
+        city.trim().length < 2 ||
+        !/^[1-9]\d{5}$/.test(pincode.trim())
+      ) {
+        showError(
+          'Address Required',
+          'Enter your house address, city, and a valid 6-digit pincode so checkout auto-fills next time.',
+        );
         return;
       }
       if (password.length < 8 || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
-        Alert.alert(
+        showError(
           'Weak Password',
           'Password must be at least 8 characters and include at least 1 uppercase letter and 1 number.',
         );
@@ -86,7 +182,7 @@ export function AuthScreen({ navigation, route }: Props) {
           }),
         });
         if (!res.success || !res.data) {
-          Alert.alert('Sign In Failed', formatApiError(res.error, 'Invalid credentials.'));
+          showError('Sign In Failed', formatApiError(res.error, 'Invalid credentials.'));
           return;
         }
         await setSession(res.data);
@@ -104,10 +200,18 @@ export function AuthScreen({ navigation, route }: Props) {
             phone: cleanPhone,
             email: email.trim().toLowerCase(),
             password,
+            address: {
+              label: 'Home',
+              line1: addressLine1.trim(),
+              city: city.trim(),
+              state: selectedState.name,
+              stateCode: selectedState.code,
+              pincode: pincode.trim(),
+            },
           }),
         });
         if (!res.success || !res.data) {
-          Alert.alert(
+          showError(
             'Registration Failed',
             formatApiError(res.error, 'Check all fields and retry.'),
           );
@@ -123,7 +227,7 @@ export function AuthScreen({ navigation, route }: Props) {
         navigation.goBack();
       }
     } catch {
-      Alert.alert(
+      showError(
         'Connection Error',
         'Could not reach API server. Verify API URL under Developer Server Connection below.',
       );
@@ -139,7 +243,11 @@ export function AuthScreen({ navigation, route }: Props) {
           {(['login', 'register'] as const).map((m) => (
             <TouchableOpacity
               key={m}
-              onPress={() => setMode(m)}
+              onPress={() => {
+                setMode(m);
+                setErrorMsg(null);
+                setSuccessMsg(null);
+              }}
               style={[styles.tab, mode === m && styles.tabActive]}
             >
               <Text style={[styles.tabText, mode === m && styles.tabTextActive]}>
@@ -174,6 +282,71 @@ export function AuthScreen({ navigation, route }: Props) {
                 autoCapitalize="none"
                 style={styles.input}
               />
+              <Text style={styles.sectionMiniLabel}>Default Delivery Address (Saved for Checkout)</Text>
+              <TextInput
+                placeholder="House No, Street, Area *"
+                value={addressLine1}
+                onChangeText={setAddressLine1}
+                style={styles.input}
+              />
+              <View style={styles.row}>
+                <TextInput
+                  placeholder="City *"
+                  value={city}
+                  onChangeText={setCity}
+                  style={[styles.input, { flex: 1, minWidth: 0 }]}
+                />
+                <TextInput
+                  placeholder="Pincode *"
+                  value={pincode}
+                  onChangeText={setPincode}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  style={[styles.input, { width: 116 }]}
+                />
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>State *</Text>
+                <TouchableOpacity
+                  onPress={() => setShowStatePicker(true)}
+                  style={styles.stateSelector}
+                >
+                  <Text style={styles.stateValue}>{selectedState.name}</Text>
+                  <Text style={styles.stateLabel}>Change ▾</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : mode === 'forgot' ? (
+            <>
+              <Text style={styles.sectionMiniLabel}>Reset Forgotten Password</Text>
+              <TextInput
+                placeholder="Registered Email Address *"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                style={styles.input}
+              />
+              {resetRequested ? (
+                <>
+                  <TextInput
+                    placeholder="6-Digit Verification Code from Email *"
+                    value={resetToken}
+                    onChangeText={setResetToken}
+                    keyboardType="number-pad"
+                    maxLength={12}
+                    autoCapitalize="none"
+                    style={styles.input}
+                  />
+                  <TextInput
+                    placeholder="New Password (min 8 chars, 1 Uppercase, 1 Number) *"
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    style={styles.input}
+                  />
+                </>
+              ) : null}
             </>
           ) : (
             <TextInput
@@ -184,26 +357,85 @@ export function AuthScreen({ navigation, route }: Props) {
               style={styles.input}
             />
           )}
-          <TextInput
-            placeholder={
-              mode === 'register'
-                ? 'Password (min 8 chars, 1 Uppercase, 1 Number) *'
-                : 'Password *'
-            }
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            style={styles.input}
-          />
+          {mode !== 'forgot' ? (
+            <TextInput
+              placeholder={
+                mode === 'register'
+                  ? 'Password (min 8 chars, 1 Uppercase, 1 Number) *'
+                  : 'Password *'
+              }
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              style={styles.input}
+            />
+          ) : null}
+          {successMsg ? (
+            <View style={styles.successBox}>
+              <Text style={styles.successText}>{successMsg}</Text>
+            </View>
+          ) : null}
+          {errorMsg ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{errorMsg}</Text>
+            </View>
+          ) : null}
           <TouchableOpacity
             onPress={() => void handleSubmit()}
             disabled={loading}
             style={[styles.submitBtn, loading && { opacity: 0.65 }]}
           >
             <Text style={styles.submitText}>
-              {loading ? 'Please wait...' : mode === 'login' ? 'Sign In →' : 'Register & Continue →'}
+              {loading
+                ? 'Please wait...'
+                : mode === 'forgot'
+                  ? resetRequested
+                    ? 'Verify Code & Reset Password →'
+                    : 'Send Reset Code to Email →'
+                  : mode === 'login'
+                    ? 'Sign In →'
+                    : 'Register & Continue →'}
             </Text>
           </TouchableOpacity>
+          {mode === 'login' ? (
+            <TouchableOpacity
+              onPress={() => {
+                setMode('forgot');
+                setResetRequested(false);
+                setErrorMsg(null);
+                setSuccessMsg(null);
+              }}
+              style={styles.forgotLinkBtn}
+            >
+              <Text style={styles.forgotLinkText}>Forgot Password? Reset here</Text>
+            </TouchableOpacity>
+          ) : mode === 'forgot' ? (
+            <View style={{ gap: 2 }}>
+              {resetRequested ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    setResetRequested(false);
+                    setResetToken('');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
+                  style={styles.forgotLinkBtn}
+                >
+                  <Text style={styles.forgotLinkText}>Didn&apos;t receive email? Request new code</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                onPress={() => {
+                setMode('login');
+                setResetRequested(false);
+                setErrorMsg(null);
+              }}
+              style={styles.forgotLinkBtn}
+            >
+              <Text style={styles.forgotLinkText}>← Back to Sign In</Text>
+            </TouchableOpacity>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.apiCard}>
@@ -220,13 +452,123 @@ export function AuthScreen({ navigation, route }: Props) {
           </Text>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={showStatePicker}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowStatePicker(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Select State</Text>
+            <ScrollView style={{ maxHeight: 340 }}>
+              {MOBILE_INDIAN_STATES.map((st) => (
+                <TouchableOpacity
+                  key={st.code}
+                  onPress={() => {
+                    setStateCode(st.code);
+                    setShowStatePicker(false);
+                  }}
+                  style={[styles.stateOption, st.code === stateCode && styles.stateOptionActive]}
+                >
+                  <Text style={styles.stateOptionText}>{st.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TouchableOpacity
+              onPress={() => setShowStatePicker(false)}
+              style={styles.modalCloseBtn}
+            >
+              <Text style={styles.modalCloseText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.cream },
-  scroll: { padding: 16, gap: 14 },
+  scroll: {
+    padding: 16,
+    gap: 14,
+    width: '100%',
+    maxWidth: 540,
+    alignSelf: 'center',
+  },
+  row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  sectionMiniLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.navy900,
+    marginTop: 4,
+  },
+  fieldGroup: { gap: 4 },
+  fieldLabel: { fontSize: 11, fontWeight: '700', color: COLORS.slate700 },
+  stateSelector: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.slate200,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 40,
+    backgroundColor: COLORS.cream,
+  },
+  stateLabel: { fontSize: 12, color: COLORS.slate500, fontWeight: '600' },
+  stateValue: { fontSize: 13, color: COLORS.navy900, fontWeight: '600' },
+  errorBox: {
+    backgroundColor: COLORS.rose50,
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.rose700,
+  },
+  errorText: { fontSize: 12, fontWeight: '700', color: COLORS.rose700 },
+  successBox: {
+    backgroundColor: COLORS.emerald50,
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.emerald700,
+  },
+  successText: { fontSize: 12, fontWeight: '700', color: COLORS.emerald700 },
+  forgotLinkBtn: { paddingVertical: 6, alignItems: 'center' },
+  forgotLinkText: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(7,19,39,0.55)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 18,
+    gap: 10,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: COLORS.navy900 },
+  stateOption: {
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.slate100,
+  },
+  stateOptionActive: { backgroundColor: COLORS.gold50 },
+  stateOptionText: { fontSize: 13, fontWeight: '600', color: COLORS.navy900 },
+  modalCloseBtn: {
+    backgroundColor: COLORS.navy900,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  modalCloseText: { color: COLORS.gold400, fontWeight: '800' },
   tabs: { flexDirection: 'row', gap: 8 },
   tab: {
     flex: 1,

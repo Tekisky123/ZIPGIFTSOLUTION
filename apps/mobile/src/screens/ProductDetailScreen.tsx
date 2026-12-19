@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -16,21 +17,36 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import type { RootStackParamList } from '../navigation/types';
+import { useMobileAuthStore } from '../stores/auth-store';
 import { useMobileCartStore } from '../stores/cart-store';
 import { useMobileWishlistStore } from '../stores/wishlist-store';
 import { COLORS } from '../theme/colors';
-import type { MobileProduct, MobileProductDetailResponse } from '../types/catalog';
+import type {
+  MobileProduct,
+  MobileProductDetailResponse,
+  MobileProductReview,
+} from '../types/catalog';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ProductDetail'>;
 
 export function ProductDetailScreen({ route, navigation }: Props) {
   const { slug } = route.params;
+  const user = useMobileAuthStore((s) => s.user);
   const addItem = useMobileCartStore((s) => s.addItem);
+  const cartCount = useMobileCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
   const wishlistIds = useMobileWishlistStore((s) => s.variantIds);
   const toggleWishlist = useMobileWishlistStore((s) => s.toggle);
 
   const [product, setProduct] = useState<MobileProduct | null>(null);
   const [recommendations, setRecommendations] = useState<MobileProduct[]>([]);
+  const [reviews, setReviews] = useState<MobileProductReview[]>([]);
+  const [reviewSummary, setReviewSummary] = useState({ averageRating: 0, reviewCount: 0 });
+  const [showReviewBox, setShowReviewBox] = useState(false);
+  const [revRating, setRevRating] = useState(5);
+  const [revTitle, setRevTitle] = useState('');
+  const [revComment, setRevComment] = useState('');
+  const [revSubmitting, setRevSubmitting] = useState(false);
+  const [revError, setRevError] = useState<string | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [giftWrapRequired, setGiftWrapRequired] = useState(false);
@@ -38,6 +54,10 @@ export function ProductDetailScreen({ route, navigation }: Props) {
   const [customNameText, setCustomNameText] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [cartFeedback, setCartFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+  const [justAdded, setJustAdded] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +75,8 @@ export function ProductDetailScreen({ route, navigation }: Props) {
           if (resolvedProduct && Array.isArray(resolvedProduct.variants)) {
             setProduct(resolvedProduct);
             setRecommendations(Array.isArray(payload.recommendations) ? payload.recommendations : []);
+            setReviews(Array.isArray(payload.reviews) ? payload.reviews : []);
+            if (payload.reviewSummary) setReviewSummary(payload.reviewSummary);
             setSelectedVariantId(resolvedProduct.variants[0]?.id ?? '');
             setQuantity(1);
           } else {
@@ -117,7 +139,9 @@ export function ProductDetailScreen({ route, navigation }: Props) {
   function handleAddToCart() {
     if (!product || !variant) return;
     if (availQty < quantity) {
-      Alert.alert('Unavailable', 'Requested quantity exceeds available stock.');
+      const msg = 'Requested quantity exceeds available stock.';
+      setCartFeedback({ type: 'error', text: msg });
+      if (Platform.OS !== 'web') Alert.alert('Unavailable', msg);
       return;
     }
     addItem({
@@ -133,13 +157,62 @@ export function ProductDetailScreen({ route, navigation }: Props) {
       customNameText: customNameText.trim() || undefined,
       imageUrl: imgUri ?? undefined,
     });
-    Alert.alert('Added to Cart', `${product.name} added to your bag.`, [
-      { text: 'Keep Shopping', style: 'cancel' },
-      {
-        text: 'Go to Cart',
-        onPress: () => navigation.navigate('MainTabs', { screen: 'CartTab' }),
-      },
-    ]);
+    setCartFeedback({
+      type: 'success',
+      text: `Added ${quantity} × ${product.name} to your bag.`,
+    });
+    setJustAdded(true);
+    setTimeout(() => setJustAdded(false), 2000);
+    if (Platform.OS !== 'web') {
+      Alert.alert('Added to Cart', `${product.name} added to your bag.`, [
+        { text: 'Keep Shopping', style: 'cancel' },
+        {
+          text: 'Go to Cart',
+          onPress: () => navigation.navigate('MainTabs', { screen: 'CartTab' }),
+        },
+      ]);
+    }
+  }
+
+  async function handleSubmitProductReview() {
+    if (!product) return;
+    setRevError(null);
+    if (!user) {
+      navigation.navigate('Auth', undefined);
+      return;
+    }
+    if (revComment.trim().length < 3) {
+      setRevError('Please write at least a short review comment.');
+      return;
+    }
+    setRevSubmitting(true);
+    try {
+      const res = await mobileApiFetch('/storefront/reviews', {
+        method: 'POST',
+        body: JSON.stringify({
+          productId: product.id,
+          rating: revRating,
+          title: revTitle.trim() || undefined,
+          comment: revComment.trim(),
+        }),
+      });
+      if (!res.success) {
+        setRevError(formatApiError(res.error, 'Could not submit review.'));
+        return;
+      }
+      setShowReviewBox(false);
+      setRevTitle('');
+      setRevComment('');
+      const refreshed = await mobileApiFetch<MobileProductDetailResponse>(
+        `/storefront/products/${encodeURIComponent(slug)}`,
+      );
+      if (refreshed.success && refreshed.data) {
+        if (Array.isArray(refreshed.data.reviews)) setReviews(refreshed.data.reviews);
+        if (refreshed.data.reviewSummary) setReviewSummary(refreshed.data.reviewSummary);
+      }
+    } finally {
+      setRevSubmitting(false);
+    }
   }
 
   return (
@@ -279,6 +352,91 @@ export function ProductDetailScreen({ route, navigation }: Props) {
             </View>
           ) : null}
 
+          <View style={styles.reviewsCard}>
+            <View style={styles.reviewsHeader}>
+              <View>
+                <Text style={styles.customTitle}>
+                  Customer Reviews{' '}
+                  {reviewSummary.reviewCount > 0
+                    ? `· ★ ${reviewSummary.averageRating} (${reviewSummary.reviewCount})`
+                    : ''}
+                </Text>
+                <Text style={styles.wrapSub}>
+                  {reviewSummary.reviewCount === 0
+                    ? 'Be the first to review this gift'
+                    : 'Verified shopper feedback'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  if (!user) {
+                    navigation.navigate('Auth', undefined);
+                    return;
+                  }
+                  setShowReviewBox((v) => !v);
+                }}
+                style={styles.writeRevBtn}
+              >
+                <Text style={styles.writeRevText}>
+                  {showReviewBox ? 'Close' : 'Write Review'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {showReviewBox ? (
+              <View style={styles.revForm}>
+                <View style={styles.revStars}>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <TouchableOpacity key={star} onPress={() => setRevRating(star)}>
+                      <Ionicons
+                        name={star <= revRating ? 'star' : 'star-outline'}
+                        size={24}
+                        color={COLORS.gold500}
+                      />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TextInput
+                  placeholder="Headline (Optional)"
+                  value={revTitle}
+                  onChangeText={setRevTitle}
+                  style={styles.input}
+                />
+                <TextInput
+                  placeholder="Write your review..."
+                  value={revComment}
+                  onChangeText={setRevComment}
+                  multiline
+                  style={[styles.input, { minHeight: 64 }]}
+                />
+                {revError ? <Text style={styles.revErrText}>{revError}</Text> : null}
+                <TouchableOpacity
+                  onPress={() => void handleSubmitProductReview()}
+                  disabled={revSubmitting}
+                  style={styles.submitRevBtn}
+                >
+                  <Text style={styles.submitRevText}>
+                    {revSubmitting ? 'Posting...' : 'Post Review'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {reviews.map((r) => (
+              <View key={r.id} style={styles.revRow}>
+                <View style={styles.revTop}>
+                  <Text style={styles.revAuthor}>{r.authorName}</Text>
+                  <Text style={styles.revRating}>★ {r.rating}/5</Text>
+                </View>
+                {r.isVerifiedPurchase ? (
+                  <Text style={styles.revVerified}>Verified Purchase ✓</Text>
+                ) : null}
+                {r.title ? <Text style={styles.revTitle}>{r.title}</Text> : null}
+                <Text style={styles.desc}>{r.comment}</Text>
+              </View>
+            ))}
+          </View>
+
           {recommendations.length > 0 ? (
             <View style={styles.section}>
               <Text style={styles.sectionLabel}>Similar Gifts You May Like</Text>
@@ -315,6 +473,32 @@ export function ProductDetailScreen({ route, navigation }: Props) {
         </View>
       </ScrollView>
 
+      {cartFeedback ? (
+        <View
+          style={[
+            styles.toastBar,
+            cartFeedback.type === 'success' ? styles.toastSuccess : styles.toastError,
+          ]}
+        >
+          <Text
+            style={[
+              styles.toastText,
+              cartFeedback.type === 'success' ? styles.toastTextSuccess : styles.toastTextError,
+            ]}
+          >
+            {cartFeedback.text}
+          </Text>
+          {cartFeedback.type === 'success' ? (
+            <TouchableOpacity
+              onPress={() => navigation.navigate('MainTabs', { screen: 'CartTab' })}
+              style={styles.toastActionBtn}
+            >
+              <Text style={styles.toastActionText}>View Bag ({cartCount}) →</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+
       <View style={styles.footer}>
         <View>
           <Text style={styles.footerLabel}>Total</Text>
@@ -323,10 +507,14 @@ export function ProductDetailScreen({ route, navigation }: Props) {
         <TouchableOpacity
           disabled={availQty <= 0}
           onPress={handleAddToCart}
-          style={[styles.addBtn, availQty <= 0 && { opacity: 0.45 }]}
+          style={[
+            styles.addBtn,
+            justAdded && { backgroundColor: COLORS.emerald700 },
+            availQty <= 0 && { opacity: 0.45 },
+          ]}
         >
-          <Text style={styles.addBtnText}>
-            {availQty > 0 ? 'Add to Bag →' : 'Currently Out of Stock'}
+          <Text style={[styles.addBtnText, justAdded && { color: COLORS.white }]}>
+            {availQty <= 0 ? 'Currently Out of Stock' : justAdded ? 'Added to Bag ✓' : 'Add to Bag →'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -461,4 +649,74 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   addBtnText: { color: COLORS.gold400, fontWeight: '800', fontSize: 14 },
+  toastBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+  },
+  toastSuccess: {
+    backgroundColor: COLORS.emerald50,
+    borderTopColor: COLORS.emerald700,
+  },
+  toastError: {
+    backgroundColor: COLORS.rose50,
+    borderTopColor: COLORS.rose700,
+  },
+  toastText: { flex: 1, fontSize: 12, fontWeight: '700' },
+  toastTextSuccess: { color: COLORS.emerald700 },
+  toastTextError: { color: COLORS.rose700 },
+  toastActionBtn: {
+    backgroundColor: COLORS.navy900,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  toastActionText: { color: COLORS.gold400, fontSize: 12, fontWeight: '800' },
+  reviewsCard: {
+    marginTop: 18,
+    backgroundColor: COLORS.white,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.navy100,
+    gap: 10,
+  },
+  reviewsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  writeRevBtn: {
+    backgroundColor: COLORS.navy900,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  writeRevText: { color: COLORS.gold400, fontSize: 11, fontWeight: '800' },
+  revForm: { gap: 8, paddingTop: 4 },
+  revStars: { flexDirection: 'row', gap: 8 },
+  revErrText: { fontSize: 12, color: COLORS.rose700, fontWeight: '700' },
+  submitRevBtn: {
+    backgroundColor: COLORS.gold500,
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  submitRevText: { color: COLORS.navy950, fontSize: 12, fontWeight: '900' },
+  revRow: {
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.slate100,
+    gap: 3,
+  },
+  revTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  revAuthor: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
+  revRating: { fontSize: 12, fontWeight: '800', color: COLORS.gold600 },
+  revVerified: { fontSize: 10, fontWeight: '700', color: COLORS.emerald700 },
+  revTitle: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
 });

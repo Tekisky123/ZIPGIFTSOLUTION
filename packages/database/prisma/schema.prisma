@@ -715,6 +715,7 @@ model Product {
   gstSlab  GstTaxSlab       @relation(fields: [gstSlabId], references: [id], onDelete: Restrict)
   variants ProductVariant[]
   images   ProductImage[]
+  reviews  ProductReview[]
 
   @@index([categoryId, status])
   @@map("products")
@@ -1193,6 +1194,7 @@ model CustomerProfile {
   customQuotes  CustomHamperQuote[]
   offerClaims   SpinOfferClaim[]
   grievances    GrievanceTicket[]
+  reviews       ProductReview[]
 
   @@index([phone])
   @@map("customer_profiles")
@@ -1837,4 +1839,27 @@ model CustomSampleGallery {
 
   @@index([isActive, sortOrder, createdAt(sort: Desc)])
   @@map("custom_sample_galleries")
+}
+
+// ============================================================================
+// 11. CUSTOMER PRODUCT REVIEWS
+// ============================================================================
+
+model ProductReview {
+  id                 String   @id @default(uuid()) @db.Uuid
+  productId          String   @map("product_id") @db.Uuid
+  customerId         String   @map("customer_id") @db.Uuid
+  rating             Int
+  title              String?  @db.VarChar(120)
+  comment            String   @db.VarChar(1000)
+  isVerifiedPurchase Boolean  @default(false) @map("is_verified_purchase")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  product  Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, customerId])
+  @@index([productId, createdAt(sort: Desc)])
+  @@map("product_reviews")
 }

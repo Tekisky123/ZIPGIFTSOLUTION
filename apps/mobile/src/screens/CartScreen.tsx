@@ -14,6 +14,8 @@ type Props = CompositeScreenProps<
 
 export function CartScreen({ navigation }: Props) {
   const items = useMobileCartStore((s) => s.items);
+  const appliedCouponCode = useMobileCartStore((s) => s.appliedCouponCode);
+  const setSpinModalOpen = useMobileCartStore((s) => s.setSpinModalOpen);
   const updateQty = useMobileCartStore((s) => s.updateQty);
   const toggleGiftWrap = useMobileCartStore((s) => s.toggleGiftWrap);
   const removeItem = useMobileCartStore((s) => s.removeItem);
@@ -109,13 +111,25 @@ export function CartScreen({ navigation }: Props) {
         )}
 
         {items.length > 0 ? (
-          <View style={styles.shippingHint}>
-            <Text style={styles.shippingHintText}>
-              {subtotal >= 999
-                ? 'You unlocked FREE delivery on this order!'
-                : `Add ₹${999 - subtotal} more for FREE delivery (currently ₹${shippingFee}).`}
-            </Text>
-          </View>
+          <>
+            <View style={styles.shippingHint}>
+              <Text style={styles.shippingHintText}>
+                {subtotal >= 999
+                  ? 'You unlocked FREE delivery on this order!'
+                  : `Add ₹${999 - subtotal} more for FREE delivery (currently ₹${shippingFee}).`}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setSpinModalOpen(true)}
+              style={styles.offerBar}
+            >
+              <Text style={styles.offerBarText}>
+                {appliedCouponCode
+                  ? `Spinner Offer Applied: ${appliedCouponCode} (Tap to view)`
+                  : 'Spin & Win Exclusive Gift Offer →'}
+              </Text>
+            </TouchableOpacity>
+          </>
         ) : null}
       </ScrollView>
 
@@ -213,6 +227,15 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   shippingHintText: { fontSize: 12, fontWeight: '700', color: COLORS.navy900, textAlign: 'center' },
+  offerBar: {
+    backgroundColor: COLORS.navy900,
+    borderRadius: 10,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+    alignItems: 'center',
+  },
+  offerBarText: { fontSize: 12, fontWeight: '800', color: COLORS.gold400 },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

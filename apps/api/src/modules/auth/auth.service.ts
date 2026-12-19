@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { prisma, type PortalType, type RoleCode as PrismaRoleCode } from '@gso/database';
 import {
   AppError,
@@ -17,6 +18,7 @@ import type {
 } from '@gso/validations';
 import { env } from '../../config/env.js';
 import { SessionRevocationStore } from '../../config/redis.js';
+import { EmailAdapter } from '../../integrations/email.adapter.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
   type AccessTokenPayload,
@@ -153,7 +155,7 @@ export const AuthService = {
         },
       });
 
-      await tx.customerProfile.create({
+      const profile = await tx.customerProfile.create({
         data: {
           userId: user.id,
           fullName: input.fullName,
@@ -161,6 +163,24 @@ export const AuthService = {
           email: input.email,
         },
       });
+
+      if (input.address) {
+        await tx.customerAddress.create({
+          data: {
+            customerId: profile.id,
+            label: input.address.label ?? 'Home',
+            recipientName: input.fullName,
+            phone: input.phone,
+            line1: input.address.line1,
+            line2: input.address.line2,
+            city: input.address.city,
+            state: input.address.state,
+            stateCode: input.address.stateCode,
+            pincode: input.address.pincode,
+            isDefault: true,
+          },
+        });
+      }
 
       const session = await tx.refreshSession.create({
         data: {
@@ -528,22 +548,97 @@ export const AuthService = {
   },
 
   async forgotPassword(input: ForgotPasswordInput, ipAddress?: string | null) {
+    if (env.NODE_ENV !== 'test' && !EmailAdapter.isConfigured()) {
+      throw new AppError(
+        'Email delivery (SMTP) is not configured yet. Set SMTP_HOST, SMTP_USER, and SMTP_PASS in .env to send password reset emails.',
+        503,
+        ErrorCodes.INTERNAL_ERROR,
+      );
+    }
+
+    const cleanEmail = input.email.trim().toLowerCase();
     const user = await prisma.user.findUnique({
-      where: { email: input.email },
+      where: { email: cleanEmail },
     });
 
-    if (!user || !user.isActive || user.deletedAt) {
+    if (!user || !user.email || !user.isActive || user.deletedAt) {
       return { sent: true };
     }
 
-    const rawToken = generateOpaqueToken();
+    const recipientEmail = user.email.toLowerCase();
+    const resetCode = String(crypto.randomInt(100000, 1000000));
     const expiresAt = new Date(Date.now() + RESET_TOKEN_MINUTES * 60 * 1000);
+    const scopedHash = hashOpaqueToken(`${recipientEmail}:${resetCode}`);
 
-    await prisma.passwordResetToken.create({
+    await prisma.$transaction([
+      prisma.passwordResetToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: new Date() },
+      }),
+      prisma.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: scopedHash,
+          expiresAt,
+        },
+      }),
+    ]);
+
+    const storefrontBase = env.STOREFRONT_URL.replace(/\/+$/, '');
+    const resetLink = `${storefrontBase}/forgot-password?email=${encodeURIComponent(recipientEmail)}&code=${encodeURIComponent(resetCode)}`;
+    const customerName = user.fullName || 'Customer';
+
+    const text = [
+      `Hi ${customerName},`,
+      '',
+      'We received a request to reset your GiftSolutionOnline password.',
+      `Your 6-digit verification code is: ${resetCode}`,
+      `This code expires in ${RESET_TOKEN_MINUTES} minutes.`,
+      '',
+      `You can also reset your password on the web here: ${resetLink}`,
+      '',
+      'If you did not request this password reset, you can safely ignore this email.',
+    ].join('\n');
+
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;border:1px solid #DCE5F2;border-radius:14px;overflow:hidden;background:#FFFFFF;">
+        <div style="background:#0A1A36;padding:18px 22px;color:#FFFFFF;">
+          <div style="font-size:18px;font-weight:800;">GiftSolution<span style="color:#FACC15;">Online</span></div>
+          <div style="font-size:12px;color:#DCE5F2;margin-top:2px;">Password Reset Verification</div>
+        </div>
+        <div style="padding:22px;color:#0A1A36;font-size:14px;line-height:1.55;">
+          <p style="margin:0 0 12px;">Hi <strong>${customerName}</strong>,</p>
+          <p style="margin:0 0 16px;">Use the 6-digit verification code below to reset your account password:</p>
+          <div style="background:#FAF8F4;border:1px solid #EAB308;border-radius:10px;padding:14px;text-align:center;margin:0 0 18px;">
+            <span style="font-size:28px;font-weight:900;letter-spacing:6px;color:#0A1A36;">${resetCode}</span>
+          </div>
+          <p style="margin:0 0 16px;font-size:12px;color:#64748B;">This code is valid for ${RESET_TOKEN_MINUTES} minutes.</p>
+          <a href="${resetLink}" style="display:inline-block;background:#0A1A36;color:#FACC15;text-decoration:none;font-weight:800;font-size:13px;padding:11px 18px;border-radius:10px;">
+            Reset Password on Web →
+          </a>
+          <p style="margin:18px 0 0;font-size:12px;color:#64748B;">If you did not request a password reset, please ignore this email.</p>
+        </div>
+      </div>
+    `.trim();
+
+    const emailResult = await EmailAdapter.sendEmail({
+      to: recipientEmail,
+      subject: 'Your GiftSolutionOnline Password Reset Code',
+      text,
+      html,
+    });
+
+    await prisma.notificationLog.create({
       data: {
-        userId: user.id,
-        tokenHash: hashOpaqueToken(rawToken),
-        expiresAt,
+        channel: 'EMAIL',
+        recipient: recipientEmail,
+        templateName: 'password_reset',
+        messageText: `Password reset verification code requested (expires in ${RESET_TOKEN_MINUTES} mins).`,
+        referenceType: 'USER',
+        referenceId: user.id,
+        status: emailResult.sent ? 'SENT' : 'FAILED',
+        providerMessageId: emailResult.providerMessageId ?? null,
+        errorMessage: emailResult.error ?? null,
       },
     });
 
@@ -552,23 +647,40 @@ export const AuthService = {
       action: 'PASSWORD_RESET_REQUESTED',
       entityType: 'User',
       entityId: user.id,
+      metadata: { emailSent: emailResult.sent },
       ipAddress,
     });
 
-    return {
-      sent: true,
-      ...(env.NODE_ENV === 'test' ? { previewToken: rawToken } : {}),
-    };
+    if (env.NODE_ENV !== 'test' && !emailResult.sent) {
+      throw new AppError(
+        `Could not send reset email: ${emailResult.error ?? 'SMTP delivery failed'}`,
+        502,
+        ErrorCodes.INTERNAL_ERROR,
+      );
+    }
+
+    return { sent: true };
   },
 
   async resetPassword(input: ResetPasswordInput, ipAddress?: string | null) {
-    const tokenHash = hashOpaqueToken(input.token);
-    const resetRecord = await prisma.passwordResetToken.findUnique({
-      where: { tokenHash },
+    const trimmedToken = input.token.trim();
+    const normalizedEmail = input.email?.trim().toLowerCase();
+    const candidateHashes = [
+      ...(normalizedEmail ? [hashOpaqueToken(`${normalizedEmail}:${trimmedToken}`)] : []),
+      ...(trimmedToken.length >= 32 ? [hashOpaqueToken(trimmedToken)] : []),
+    ];
+
+    if (candidateHashes.length === 0) {
+      throw new AppError('Invalid or expired password reset code', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const resetRecord = await prisma.passwordResetToken.findFirst({
+      where: { tokenHash: { in: candidateHashes } },
+      orderBy: { createdAt: 'desc' },
     });
 
     if (!resetRecord || resetRecord.usedAt !== null || resetRecord.expiresAt <= new Date()) {
-      throw new AppError('Invalid or expired password reset token', 400, ErrorCodes.VALIDATION_ERROR);
+      throw new AppError('Invalid or expired password reset code', 400, ErrorCodes.VALIDATION_ERROR);
     }
 
     const newHash = await hashPassword(input.newPassword);

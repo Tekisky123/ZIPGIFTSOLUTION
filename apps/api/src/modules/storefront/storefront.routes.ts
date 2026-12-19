@@ -8,11 +8,14 @@ import {
   customerAddressInputSchema,
   onlineCheckoutSchema,
   reminderEventInputSchema,
+  updateCustomerProfileSchema,
   uploadCustomQuoteImageSchema,
+  upsertProductReviewSchema,
   uuidSchema,
 } from '@gso/validations';
 import { authenticate, requirePortal } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { OrdersService } from '../orders/orders.service.js';
 import { CustomQuotesService } from './custom-quotes.service.js';
 import { SamplesService } from './samples.service.js';
 import { StorefrontService } from './storefront.service.js';
@@ -65,6 +68,31 @@ storefrontRouter.get('/track/:orderNumber', async (req, res, next) => {
     const phone = typeof req.query.phone === 'string' ? req.query.phone : undefined;
     const data = await StorefrontService.trackOrder(String(req.params.orderNumber), phone, viewerUserId);
     res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+storefrontRouter.get('/track/:orderNumber/invoice.pdf', async (req, res, next) => {
+  try {
+    let viewerUserId: string | undefined;
+    if (req.header('authorization')?.startsWith('Bearer ')) {
+      await new Promise<void>((resolve) => {
+        authenticate(req, res, () => {
+          viewerUserId = req.auth?.sub;
+          resolve();
+        });
+      });
+    }
+    const phone = typeof req.query.phone === 'string' ? req.query.phone : undefined;
+    const order = await StorefrontService.trackOrder(String(req.params.orderNumber), phone, viewerUserId);
+    const pdf = await OrdersService.getInvoicePdfBuffer(order.id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="bill-${order.orderNumber}.pdf"`,
+    );
+    res.status(200).send(pdf);
   } catch (err) {
     next(err);
   }
@@ -146,6 +174,76 @@ storefrontRouter.post(
   async (req, res, next) => {
     try {
       const data = await StorefrontService.createAddress(req.auth!.sub, req.body);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+storefrontRouter.patch(
+  '/addresses/:id/default',
+  validateRequest({ params: z.object({ id: uuidSchema }) }),
+  async (req, res, next) => {
+    try {
+      const data = await StorefrontService.setDefaultAddress(req.auth!.sub, String(req.params.id));
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+storefrontRouter.delete(
+  '/addresses/:id',
+  validateRequest({ params: z.object({ id: uuidSchema }) }),
+  async (req, res, next) => {
+    try {
+      const data = await StorefrontService.deleteAddress(req.auth!.sub, String(req.params.id));
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+storefrontRouter.get('/profile', async (req, res, next) => {
+  try {
+    const data = await StorefrontService.getProfile(req.auth!.sub);
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+storefrontRouter.patch(
+  '/profile',
+  validateRequest({ body: updateCustomerProfileSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await StorefrontService.updateProfile(req.auth!.sub, req.body);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+storefrontRouter.get('/reviews', async (req, res, next) => {
+  try {
+    const data = await StorefrontService.listCustomerReviews(req.auth!.sub);
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+storefrontRouter.post(
+  '/reviews',
+  validateRequest({ body: upsertProductReviewSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await StorefrontService.upsertReview(req.auth!.sub, req.body);
       res.status(201).json({ success: true, data });
     } catch (err) {
       next(err);
