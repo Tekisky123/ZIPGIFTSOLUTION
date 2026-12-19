@@ -115,7 +115,7 @@ posRouter.post(
   validateRequest({ params: z.object({ id: uuidSchema }), body: cashMovementSchema }),
   async (req, res, next) => {
     try {
-      const data = await PosService.recordCashMovement(req.params.id!, req.body, req.auth!);
+      const data = await PosService.recordCashMovement(String(req.params.id), req.body, req.auth!);
       res.status(201).json({ success: true, data });
     } catch (err) {
       next(err);
@@ -130,7 +130,7 @@ posRouter.post(
   async (req, res, next) => {
     try {
       const data = await PosService.closeCashSession(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!,
         req.ip

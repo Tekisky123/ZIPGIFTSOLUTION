@@ -119,7 +119,7 @@ ordersRouter.patch(
   validateRequest({ params: z.object({ id: uuidSchema }), body: updateCustomSampleSchema }),
   async (req, res, next) => {
     try {
-      const data = await SamplesService.updateSample(req.params.id!, req.body);
+      const data = await SamplesService.updateSample(String(req.params.id), req.body);
       res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
@@ -133,7 +133,7 @@ ordersRouter.delete(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const data = await SamplesService.deleteSample(req.params.id!);
+      const data = await SamplesService.deleteSample(String(req.params.id));
       res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
@@ -170,7 +170,7 @@ ordersRouter.post(
   async (req, res, next) => {
     try {
       const updated = await CustomQuotesService.approveQuoteWithAmount(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!.sub,
         req.ip
@@ -192,7 +192,7 @@ ordersRouter.post(
   async (req, res, next) => {
     try {
       const updated = await CustomQuotesService.rejectQuote(
-        req.params.id!,
+        String(req.params.id),
         req.body.reason,
         req.auth!.sub,
         req.ip
@@ -230,7 +230,7 @@ ordersRouter.post(
   async (req, res, next) => {
     try {
       const updated = await OrdersService.transitionStatus(
-        req.params.id!,
+        String(req.params.id),
         req.body.toStatus,
         req.body.note,
         req.auth!,
@@ -250,7 +250,7 @@ ordersRouter.post(
   async (req, res, next) => {
     try {
       const refund = await OrdersService.processRefund(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!,
         req.ip
@@ -268,9 +268,9 @@ ordersRouter.get(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const pdf = await OrdersService.getInvoicePdfBuffer(req.params.id!);
+      const pdf = await OrdersService.getInvoicePdfBuffer(String(req.params.id));
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="invoice-${req.params.id}.pdf"`);
+      res.setHeader('Content-Disposition', `inline; filename="invoice-${String(req.params.id)}.pdf"`);
       res.status(200).send(pdf);
     } catch (err) {
       next(err);
@@ -284,9 +284,9 @@ ordersRouter.get(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const pdf = await OrdersService.getShippingLabelPdfBuffer(req.params.id!);
+      const pdf = await OrdersService.getShippingLabelPdfBuffer(String(req.params.id));
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="label-${req.params.id}.pdf"`);
+      res.setHeader('Content-Disposition', `inline; filename="label-${String(req.params.id)}.pdf"`);
       res.status(200).send(pdf);
     } catch (err) {
       next(err);

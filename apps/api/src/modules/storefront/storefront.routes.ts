@@ -35,7 +35,7 @@ storefrontRouter.post(
 
 storefrontRouter.get('/products/:slug', async (req, res, next) => {
   try {
-    const data = await StorefrontService.getProductBySlug(req.params.slug!);
+    const data = await StorefrontService.getProductBySlug(String(req.params.slug));
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -63,7 +63,7 @@ storefrontRouter.get('/track/:orderNumber', async (req, res, next) => {
       });
     }
     const phone = typeof req.query.phone === 'string' ? req.query.phone : undefined;
-    const data = await StorefrontService.trackOrder(req.params.orderNumber!, phone, viewerUserId);
+    const data = await StorefrontService.trackOrder(String(req.params.orderNumber), phone, viewerUserId);
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -123,7 +123,7 @@ storefrontRouter.post(
   validateRequest({ params: z.object({ variantId: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const data = await StorefrontService.toggleWishlist(req.auth!.sub, req.params.variantId!);
+      const data = await StorefrontService.toggleWishlist(req.auth!.sub, String(req.params.variantId));
       res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
@@ -180,7 +180,7 @@ storefrontRouter.delete(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const data = await StorefrontService.deleteReminder(req.auth!.sub, req.params.id!);
+      const data = await StorefrontService.deleteReminder(req.auth!.sub, String(req.params.id));
       res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
@@ -231,7 +231,7 @@ storefrontRouter.post(
     try {
       const data = await CustomQuotesService.confirmApprovedQuoteOrder(
         req.auth!.sub,
-        req.params.id!,
+        String(req.params.id),
         req.body
       );
       res.status(201).json({ success: true, data });

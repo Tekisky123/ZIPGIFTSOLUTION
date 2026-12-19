@@ -43,7 +43,7 @@ notificationsRouter.post(
   }),
   async (req, res, next) => {
     try {
-      const log = await NotificationsService.sendOrderEvent(req.params.id!, req.body.event);
+      const log = await NotificationsService.sendOrderEvent(String(req.params.id), req.body.event);
       res.status(200).json({ success: true, data: log });
     } catch (err) {
       next(err);

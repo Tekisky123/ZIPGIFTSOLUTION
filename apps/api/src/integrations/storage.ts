@@ -73,16 +73,19 @@ async function uploadBufferToCloudinary(params: {
   form.append('folder', targetFolder);
   form.append('signature', signature);
 
-  const res = await fetch(
+  const res = (await fetch(
     `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/${params.resourceType}/upload`,
     { method: 'POST', body: form },
-  );
-
-  const json = (await res.json()) as {
-    secure_url?: string;
-    public_id?: string;
-    error?: { message?: string };
+  )) as unknown as {
+    ok: boolean;
+    json(): Promise<{
+      secure_url?: string;
+      public_id?: string;
+      error?: { message?: string };
+    }>;
   };
+
+  const json = await res.json();
 
   if (!res.ok || !json.secure_url) {
     throw new AppError(

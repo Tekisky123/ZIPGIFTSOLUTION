@@ -69,7 +69,7 @@ catalogRouter.get(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const product = await CatalogService.getProductById(req.params.id!);
+      const product = await CatalogService.getProductById(String(req.params.id));
       res.status(200).json({ success: true, data: product });
     } catch (err) {
       next(err);
@@ -79,7 +79,7 @@ catalogRouter.get(
 
 catalogRouter.get('/barcodes/lookup/:code', async (req, res, next) => {
   try {
-    const data = await CatalogService.lookupBarcode(req.params.code!);
+    const data = await CatalogService.lookupBarcode(String(req.params.code));
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -112,7 +112,7 @@ catalogRouter.patch(
   async (req, res, next) => {
     try {
       const updated = await CatalogService.updateCategory(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!.sub,
         req.ip
@@ -132,7 +132,7 @@ catalogRouter.delete(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const deleted = await CatalogService.deleteCategory(req.params.id!, req.auth!.sub, req.ip);
+      const deleted = await CatalogService.deleteCategory(String(req.params.id), req.auth!.sub, req.ip);
       res.status(200).json({ success: true, data: deleted });
     } catch (err) {
       next(err);
@@ -213,7 +213,7 @@ catalogRouter.patch(
   async (req, res, next) => {
     try {
       const updated = await CatalogService.updateProduct(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!.sub,
         req.ip
@@ -234,7 +234,7 @@ catalogRouter.patch(
   async (req, res, next) => {
     try {
       const updated = await CatalogService.updateVariant(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!.sub,
         req.ip

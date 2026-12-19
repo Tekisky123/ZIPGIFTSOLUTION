@@ -204,7 +204,7 @@ authRouter.post(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      await AuthService.revokeSession(req.params.id!, req.auth!, req.ip);
+      await AuthService.revokeSession(String(req.params.id), req.auth!, req.ip);
       res.status(200).json({ success: true, data: { revoked: true } });
     } catch (err) {
       next(err);

@@ -42,7 +42,7 @@ export const PaymentGatewayAdapter = {
 
     if (params.gateway === 'RAZORPAY' && env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
       const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
-      const res = await fetch('https://api.razorpay.com/v1/orders', {
+      const res = (await fetch('https://api.razorpay.com/v1/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -53,9 +53,9 @@ export const PaymentGatewayAdapter = {
           currency: 'INR',
           receipt: params.orderNumber,
         }),
-      });
+      })) as unknown as { ok: boolean; json(): Promise<{ id: string }> };
       if (res.ok) {
-        const data = (await res.json()) as { id: string };
+        const data = await res.json();
         return { gatewayOrderId: data.id, keyId: env.RAZORPAY_KEY_ID };
       }
     }

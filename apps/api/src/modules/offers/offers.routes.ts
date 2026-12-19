@@ -104,7 +104,7 @@ offersRouter.patch(
   async (req, res, next) => {
     try {
       const updated = await OffersService.updateCoupon(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!.sub,
         req.ip,

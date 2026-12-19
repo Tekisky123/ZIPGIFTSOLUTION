@@ -143,7 +143,7 @@ inventoryRouter.post(
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
-      const updated = await InventoryService.dispatchTransfer(req.params.id!, req.auth!, req.ip);
+      const updated = await InventoryService.dispatchTransfer(String(req.params.id), req.auth!, req.ip);
       res.status(200).json({ success: true, data: updated });
     } catch (err) {
       next(err);
@@ -159,7 +159,7 @@ inventoryRouter.post(
   async (req, res, next) => {
     try {
       const updated = await InventoryService.receiveTransfer(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!,
         req.ip

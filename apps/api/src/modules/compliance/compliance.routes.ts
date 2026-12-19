@@ -68,7 +68,7 @@ complianceRouter.get(
   validateRequest({ params: slugParamsSchema, query: localeQuerySchema }),
   async (req, res, next) => {
     try {
-      const slug = req.params.slug as LegalPageSlug;
+      const slug = String(req.params.slug) as LegalPageSlug;
       const locale = String(req.query.locale ?? 'en');
       const data = await ComplianceService.getPublicLegalPage(slug, locale);
       res.status(200).json({ success: true, data });
@@ -183,7 +183,7 @@ complianceRouter.put(
   validateRequest({ params: slugParamsSchema, body: updateLegalPageSchema }),
   async (req, res, next) => {
     try {
-      const slug = req.params.slug as LegalPageSlug;
+      const slug = String(req.params.slug) as LegalPageSlug;
       const data = await ComplianceService.updateLegalPage(slug, req.body, req.auth!.sub, req.ip);
       res.status(200).json({ success: true, data });
     } catch (err) {
@@ -239,7 +239,7 @@ complianceRouter.patch(
   async (req, res, next) => {
     try {
       const data = await ComplianceService.updateAdminGrievance(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!.sub,
         req.ip,
@@ -260,7 +260,7 @@ complianceRouter.post(
   async (req, res, next) => {
     try {
       const data = await ComplianceService.addAdminGrievanceNote(
-        req.params.id!,
+        String(req.params.id),
         req.body,
         req.auth!.sub,
         req.ip,
