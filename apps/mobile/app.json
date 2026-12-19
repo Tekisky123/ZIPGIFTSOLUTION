@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "GiftSolutionOnline",
+    "slug": "giftsolutiononline",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A1A36"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.giftsolutiononline.app",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Upload custom gift inspiration photos for your hamper order.",
+        "NSCameraUsageDescription": "Take photos of gifts or inspiration for custom hamper quotes."
+      }
+    },
+    "android": {
+      "package": "com.giftsolutiononline.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#0A1A36",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "./plugins/withCleartextTraffic",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow GiftSolutionOnline to access your photos to upload custom gift references.",
+          "cameraPermission": "Allow GiftSolutionOnline to use your camera for custom gift requests."
+        }
+      ]
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "30945e12-44ea-4d97-a966-cacf95c9ad62"
+      }
+    }
+  }
+}
