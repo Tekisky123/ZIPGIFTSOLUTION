@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PORTALS } from '@gso/shared';
 import {
   cartItemInputSchema,
+  comboBuilderInputSchema,
   confirmCustomQuoteOrderSchema,
   createCustomQuoteSchema,
   customerAddressInputSchema,
@@ -17,6 +18,7 @@ import {
 import { authenticate, requirePortal } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { OrdersService } from '../orders/orders.service.js';
+import { ComboBuilderService } from './combo-builder.service.js';
 import { CustomQuotesService } from './custom-quotes.service.js';
 import { GiftFinderService } from './gift-finder.service.js';
 import { SamplesService } from './samples.service.js';
@@ -62,6 +64,19 @@ storefrontRouter.post(
   async (req, res, next) => {
     try {
       const data = await GiftFinderService.recommend(req.body);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+storefrontRouter.post(
+  '/combo-builder',
+  validateRequest({ body: comboBuilderInputSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await ComboBuilderService.buildCombo(req.body);
       res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);

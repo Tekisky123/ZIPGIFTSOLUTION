@@ -14,9 +14,9 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { AiGiftFinderSection } from '../components/AiGiftFinderSection';
+import { AiGiftStudioSection } from '../components/AiGiftStudioSection';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
-import { DEPARTMENT_IMAGES, HERO_BANNER_IMAGES } from '../lib/banners';
+import { DELIVERED_SAMPLE_IMAGES, DEPARTMENT_IMAGES, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
 import { useMobileCartStore } from '../stores/cart-store';
@@ -40,6 +40,15 @@ const HERO_SLIDES = [
     ctaLabel: 'Grab Sale Deals',
     target: 'shop' as const,
     image: HERO_BANNER_IMAGES.megaSale,
+  },
+  {
+    badge: 'CUSTOM PHOTO QUOTE · FREE ESTIMATE',
+    title: 'Upload Any Gift Photo or Reel',
+    subtitle:
+      'Share a photo of the hamper or gift you like — we craft it & send your price estimate.',
+    ctaLabel: 'Get Photo Quote',
+    target: 'quote' as const,
+    image: DELIVERED_SAMPLE_IMAGES.resinArt,
   },
   {
     badge: '1-DAY EXPRESS · NANDED',
@@ -69,6 +78,11 @@ const HERO_SLIDES = [
 
 const SALE_DEALS = [
   { tag: 'FLASH SALE', text: 'Up to 25% OFF on Luxury Hampers & Perfumes', target: 'shop' as const },
+  {
+    tag: 'PHOTO QUOTE',
+    text: 'Share a photo or Reel you like & get a custom gift estimate fast',
+    target: 'quote' as const,
+  },
   { tag: 'COMBO OFFER', text: 'Flat ₹49 Hamper Wrap + Greeting Card on Combos', target: 'hamper' as const },
   { tag: 'FREE DELIVERY', text: '1-Day Nanded Dispatch & Free Delivery Above ₹999', target: 'shop' as const },
   { tag: 'PARTY SPECIAL', text: '3–4 Hr Venue Balloon Setup Starting ~₹499', target: 'party' as const },
@@ -149,11 +163,13 @@ export function HomeScreen({ navigation }: Props) {
   const stockedProducts = products.filter((p) => getProductAvailableQty(p) > 0);
   const displayProducts = stockedProducts.length > 0 ? stockedProducts : products;
 
-  function openAction(target: 'shop' | 'hamper' | 'party' | 'samples') {
+  function openAction(target: 'shop' | 'hamper' | 'party' | 'samples' | 'quote') {
     if (target === 'shop') {
       navigation.navigate('ShopTab', undefined);
     } else if (target === 'hamper') {
       navigation.navigate('CustomTab', { initialMode: 'hamper' });
+    } else if (target === 'quote') {
+      navigation.navigate('CustomTab', { initialMode: 'quote' });
     } else if (target === 'samples') {
       navigation.navigate('CustomTab', { initialMode: 'samples' });
     } else {
@@ -301,52 +317,6 @@ export function HomeScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onPress={() => openAction('samples')}
-          style={[styles.saleStrip, { marginTop: 10, backgroundColor: COLORS.navy950, borderColor: COLORS.gold500, borderWidth: 1 }]}
-        >
-          <View style={styles.saleTag}>
-            <Text style={styles.saleTagText}>DELIVERED WORK</Text>
-          </View>
-          <Text style={styles.saleHeadline} numberOfLines={2}>
-            See real delivered hamper photos &amp; videos for custom gift ideas
-          </Text>
-          <Ionicons name="chevron-forward" size={16} color={COLORS.gold400} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onPress={() => setSpinModalOpen(true)}
-          style={styles.offersCard}
-        >
-          <View style={styles.offersHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.eyebrow}>LUCKY WHEEL REWARD</Text>
-              <Text style={styles.offersTitle}>
-                {appliedCouponCode
-                  ? `Unlocked Offer: ${appliedCouponCode} ✓`
-                  : 'Spin & Win Exclusive Gift Offer'}
-              </Text>
-              <Text style={styles.offersSub}>
-                {appliedCouponCode
-                  ? 'Auto-applied to your bag — ready for checkout.'
-                  : 'Spin once every 24h to reveal a secret discount or free gift wrap.'}
-              </Text>
-            </View>
-            <View style={styles.spinSmallBtn}>
-              <Text style={styles.spinSmallBtnText}>
-                {appliedCouponCode ? 'View Offer →' : 'Spin Wheel →'}
-              </Text>
-            </View>
-          </View>
-        </TouchableOpacity>
-
-        <AiGiftFinderSection
-          onOpenProduct={(slug) => navigation.navigate('ProductDetail', { slug })}
-          onOpenCart={() => navigation.navigate('CartTab')}
-        />
-
         <View style={styles.sectionHeader}>
           <View>
             <Text style={styles.eyebrow}>IN STOCK &amp; READY TO SHIP</Text>
@@ -402,15 +372,45 @@ export function HomeScreen({ navigation }: Props) {
           </ScrollView>
         )}
 
+        <AiGiftStudioSection
+          onOpenProduct={(slug) => navigation.navigate('ProductDetail', { slug })}
+          onOpenCart={() => navigation.navigate('CartTab')}
+        />
+
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => openAction('samples')}
+          style={[
+            styles.saleStrip,
+            {
+              marginTop: 12,
+              backgroundColor: COLORS.navy950,
+              borderColor: COLORS.gold500,
+              borderWidth: 1,
+            },
+          ]}
+        >
+          <View style={styles.saleTag}>
+            <Text style={styles.saleTagText}>DELIVERED WORK</Text>
+          </View>
+          <Text style={styles.saleHeadline} numberOfLines={2}>
+            See real delivered hamper photos &amp; videos for custom gift ideas
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={COLORS.gold400} />
+        </TouchableOpacity>
+
         <View style={styles.sectionHeader}>
           <View>
             <Text style={styles.eyebrow}>CULTURE, BULK &amp; COMPLETE STORE</Text>
             <Text style={styles.sectionTitle}>Shop by Department</Text>
           </View>
+          <TouchableOpacity onPress={() => navigation.navigate('ShopTab', undefined)}>
+            <Text style={styles.linkText}>All ({mainCategories.length}) →</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.deptGrid}>
-          {mainCategories.map((cat) => {
+          {mainCategories.slice(0, 6).map((cat) => {
             const localImg = DEPARTMENT_IMAGES[cat.slug];
             const remoteImg = resolveMediaUrl(cat.imageUrl);
             const subCount = subCountMap.get(cat.id) ?? 0;
@@ -539,7 +539,7 @@ const styles = StyleSheet.create({
   },
   settingsText: { color: COLORS.navy900, fontSize: 11, fontWeight: '700' },
   heroCard: {
-    height: 240,
+    height: 196,
     borderRadius: 20,
     overflow: 'hidden',
     backgroundColor: COLORS.navy950,

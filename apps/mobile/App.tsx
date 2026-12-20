@@ -89,6 +89,10 @@ export default function App() {
       <StatusBar style="light" />
       <NavigationContainer
         ref={navigationRef}
+        documentTitle={{
+          formatter: (options) =>
+            options?.title ? `GiftSolutionOnline · ${options.title}` : 'GiftSolutionOnline',
+        }}
         onReady={() => {
           const name = navigationRef.getCurrentRoute()?.name;
           if (name) setCurrentRoute(name);

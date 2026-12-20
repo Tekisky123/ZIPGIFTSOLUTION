@@ -1,7 +1,7 @@
 import { prisma } from '@gso/database';
 import type { GiftFinderInput } from '@gso/validations';
 
-const RECIPIENT_SYNONYMS: Record<string, string[]> = {
+export const RECIPIENT_SYNONYMS: Record<string, string[]> = {
   mother: [
     'mother',
     'mom',
@@ -144,7 +144,7 @@ const RECIPIENT_SYNONYMS: Record<string, string[]> = {
   ],
 };
 
-const OCCASION_SYNONYMS: Record<string, string[]> = {
+export const OCCASION_SYNONYMS: Record<string, string[]> = {
   birthday: [
     'birthday',
     'celebration',
@@ -252,7 +252,7 @@ function tokenize(input: string): string[] {
     .filter((t) => t.length >= 2);
 }
 
-function expandKeywords(phrase: string, dictionary: Record<string, string[]>): string[] {
+export function expandKeywords(phrase: string, dictionary: Record<string, string[]>): string[] {
   const tokens = tokenize(phrase);
   const expanded = new Set<string>(tokens);
   for (const t of tokens) {
@@ -285,60 +285,64 @@ export interface GiftFinderRecommendation {
   matchReasons: string[];
 }
 
+export async function fetchInStockCatalogProducts() {
+  const defaultBranch = await prisma.branch.findFirst({
+    where: { isDefault: true, isActive: true, deletedAt: null },
+    select: { id: true },
+  });
+
+  return prisma.product.findMany({
+    where: {
+      deletedAt: null,
+      status: 'ACTIVE',
+      variants: {
+        some: {
+          deletedAt: null,
+          isActive: true,
+          inventoryBalances: {
+            some: {
+              ...(defaultBranch ? { branchId: defaultBranch.id } : {}),
+              warehouse: { isDamagedBin: false, isActive: true },
+              availableQty: { gt: 0 },
+            },
+          },
+        },
+      },
+    },
+    include: {
+      category: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          parent: { select: { id: true, name: true, slug: true } },
+        },
+      },
+      brand: { select: { name: true } },
+      images: {
+        orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+        take: 1,
+        select: { url: true },
+      },
+      variants: {
+        where: { deletedAt: null, isActive: true },
+        include: {
+          inventoryBalances: {
+            where: {
+              ...(defaultBranch ? { branchId: defaultBranch.id } : {}),
+              warehouse: { isDamagedBin: false, isActive: true },
+            },
+            select: { availableQty: true },
+          },
+        },
+      },
+    },
+  });
+}
+
 export const GiftFinderService = {
   async recommend(input: GiftFinderInput) {
-    const defaultBranch = await prisma.branch.findFirst({
-      where: { isDefault: true, isActive: true, deletedAt: null },
-      select: { id: true },
-    });
-
-    const products = await prisma.product.findMany({
-      where: {
-        deletedAt: null,
-        status: 'ACTIVE',
-        variants: {
-          some: {
-            deletedAt: null,
-            isActive: true,
-            inventoryBalances: {
-              some: {
-                ...(defaultBranch ? { branchId: defaultBranch.id } : {}),
-                warehouse: { isDamagedBin: false, isActive: true },
-                availableQty: { gt: 0 },
-              },
-            },
-          },
-        },
-      },
-      include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            parent: { select: { id: true, name: true, slug: true } },
-          },
-        },
-        brand: { select: { name: true } },
-        images: {
-          orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
-          take: 1,
-          select: { url: true },
-        },
-        variants: {
-          where: { deletedAt: null, isActive: true },
-          include: {
-            inventoryBalances: {
-              where: {
-                ...(defaultBranch ? { branchId: defaultBranch.id } : {}),
-                warehouse: { isDamagedBin: false, isActive: true },
-              },
-              select: { availableQty: true },
-            },
-          },
-        },
-      },
-    });
+    const products = await fetchInStockCatalogProducts();
 
     const recipientTokens = expandKeywords(input.recipient, RECIPIENT_SYNONYMS);
     const occasionTokens = expandKeywords(input.occasion, OCCASION_SYNONYMS);

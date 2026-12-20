@@ -46,7 +46,7 @@ async function getOrCreateSpinSessionKey(): Promise<string> {
   return fresh;
 }
 
-const FLOATING_ROUTES = new Set(['HomeTab', 'ShopTab']);
+const FLOATING_ROUTES = new Set(['ShopTab']);
 
 export function SpinOfferModal({ currentRoute }: { currentRoute?: string }) {
   const authHydrated = useMobileAuthStore((s) => s.hydrated);

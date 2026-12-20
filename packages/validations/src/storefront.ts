@@ -140,6 +140,16 @@ export const giftFinderInputSchema = z
     },
   );
 
+export const comboBuilderInputSchema = z.object({
+  recipient: z.string().trim().min(2, 'Please choose a recipient').max(60),
+  occasion: z.string().trim().min(2, 'Please choose an occasion').max(60),
+  budget: z.coerce
+    .number()
+    .positive('Please enter a gift budget greater than ₹0')
+    .max(500000),
+  variationSeed: z.coerce.number().int().min(0).max(10000).default(0),
+});
+
 export type CartItemInput = z.infer<typeof cartItemInputSchema>;
 export type CustomerAddressInput = z.infer<typeof customerAddressInputSchema>;
 export type ReminderEventInput = z.infer<typeof reminderEventInputSchema>;
@@ -152,3 +162,4 @@ export type UpdateCouponInput = z.infer<typeof updateCouponSchema>;
 export type UpdateCustomerProfileInput = z.infer<typeof updateCustomerProfileSchema>;
 export type UpsertProductReviewInput = z.infer<typeof upsertProductReviewSchema>;
 export type GiftFinderInput = z.infer<typeof giftFinderInputSchema>;
+export type ComboBuilderInput = z.infer<typeof comboBuilderInputSchema>;

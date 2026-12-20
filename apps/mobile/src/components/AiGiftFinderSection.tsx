@@ -46,6 +46,7 @@ interface GiftFinderResponse {
 interface AiGiftFinderSectionProps {
   onOpenProduct: (slug: string) => void;
   onOpenCart: () => void;
+  embedded?: boolean;
 }
 
 const RECIPIENTS = [
@@ -230,10 +231,14 @@ function AnimatedRecommendationCard({
   );
 }
 
-export function AiGiftFinderSection({ onOpenProduct, onOpenCart }: AiGiftFinderSectionProps) {
+export function AiGiftFinderSection({
+  onOpenProduct,
+  onOpenCart,
+  embedded = false,
+}: AiGiftFinderSectionProps) {
   const addItem = useMobileCartStore((s) => s.addItem);
 
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(embedded);
   const [recipient, setRecipient] = useState<string>('Wife');
   const [occasion, setOccasion] = useState<string>('Birthday');
   const [minBudget, setMinBudget] = useState<string>('500');
@@ -338,39 +343,40 @@ export function AiGiftFinderSection({ onOpenProduct, onOpenCart }: AiGiftFinderS
   }
 
   return (
-    <View style={styles.container}>
-      {/* Premium Header */}
-      <TouchableOpacity
-        activeOpacity={0.9}
-        onPress={() => setExpanded((p) => !p)}
-        style={styles.headerBanner}
-      >
-        <Animated.View style={[styles.sparkleBox, { transform: [{ scale: sparklePulse }] }]}>
-          <Ionicons name="sparkles" size={18} color={COLORS.navy950} />
-        </Animated.View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.eyebrow}>SMART GIFT CONCIERGE · LIVE IN-STOCK MATCHING</Text>
-          <Text style={styles.title}>Find the Perfect Gift with AI ✨</Text>
-          {!expanded ? (
-            <Text style={styles.collapsedSub} numberOfLines={1}>
-              Pick recipient, occasion &amp; budget for top 5 picks
+    <View style={embedded ? undefined : styles.container}>
+      {!embedded ? (
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => setExpanded((p) => !p)}
+          style={styles.headerBanner}
+        >
+          <Animated.View style={[styles.sparkleBox, { transform: [{ scale: sparklePulse }] }]}>
+            <Ionicons name="sparkles" size={18} color={COLORS.navy950} />
+          </Animated.View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.eyebrow}>SMART GIFT CONCIERGE · LIVE IN-STOCK MATCHING</Text>
+            <Text style={styles.title}>Find the Perfect Gift with AI ✨</Text>
+            {!expanded ? (
+              <Text style={styles.collapsedSub} numberOfLines={1}>
+                Pick recipient, occasion &amp; budget for top 5 picks
+              </Text>
+            ) : null}
+          </View>
+          <View style={[styles.togglePill, expanded ? styles.togglePillClose : styles.togglePillOpen]}>
+            <Text
+              style={[
+                styles.togglePillText,
+                expanded ? styles.togglePillTextClose : styles.togglePillTextOpen,
+              ]}
+            >
+              {expanded ? 'Close ✕' : 'Find Gift ▾'}
             </Text>
-          ) : null}
-        </View>
-        <View style={[styles.togglePill, expanded ? styles.togglePillClose : styles.togglePillOpen]}>
-          <Text
-            style={[
-              styles.togglePillText,
-              expanded ? styles.togglePillTextClose : styles.togglePillTextOpen,
-            ]}
-          >
-            {expanded ? 'Close ✕' : 'Find Gift ▾'}
-          </Text>
-        </View>
-      </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      ) : null}
 
-      {expanded ? (
-        <View style={styles.body}>
+      {embedded || expanded ? (
+        <View style={[styles.body, embedded && { padding: 0 }]}>
           {/* 1. Recipient */}
           <View style={styles.block}>
             <Text style={styles.label}>1. Who is the gift for?</Text>
@@ -545,13 +551,15 @@ export function AiGiftFinderSection({ onOpenProduct, onOpenCart }: AiGiftFinderS
             </View>
           ) : null}
 
-          <TouchableOpacity
-            onPress={() => setExpanded(false)}
-            style={styles.bottomCollapseBtn}
-          >
-            <Ionicons name="chevron-up" size={15} color={COLORS.navy900} />
-            <Text style={styles.bottomCollapseText}>Minimize AI Gift Finder</Text>
-          </TouchableOpacity>
+          {!embedded ? (
+            <TouchableOpacity
+              onPress={() => setExpanded(false)}
+              style={styles.bottomCollapseBtn}
+            >
+              <Ionicons name="chevron-up" size={15} color={COLORS.navy900} />
+              <Text style={styles.bottomCollapseText}>Minimize AI Gift Finder</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       ) : null}
     </View>
