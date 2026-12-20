@@ -34,6 +34,9 @@ describe('Phase 6: Custom POS, Split Payments, Offline Sync & Cash Close', () =>
             clientTxId: '11111111-1111-4111-8111-111111111111',
             branchId: '33333333-3333-4333-8333-333333333333',
             warehouseId: '44444444-4444-4444-8444-444444444444',
+            customerPhone: '+919876543210',
+            customerName: 'Walk-in Guest',
+            customerAddress: 'Shop Counter, Nanded',
             orderDiscountAmount: 0,
             allowNegativeStock: false,
             items: [{ variantId: '55555555-5555-4555-8555-555555555555', quantity: 1, discountAmount: 0 }],
@@ -84,6 +87,10 @@ describe('Phase 6: Custom POS, Split Payments, Offline Sync & Cash Close', () =>
 
     vi.spyOn(prisma, '$transaction').mockImplementation(async (fn: unknown) => {
       const tx = {
+        customerProfile: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue({ id: 'cust-1' }),
+        },
         order: {
           create: vi.fn().mockResolvedValue({ id: 'ord-1', orderNumber: 'POS-NND01-1' }),
           update: vi.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
@@ -122,6 +129,9 @@ describe('Phase 6: Custom POS, Split Payments, Offline Sync & Cash Close', () =>
             clientTxId: '66666666-6666-4666-8666-666666666666',
             branchId: 'branch-nnd',
             warehouseId: 'wh-1',
+            customerPhone: '+919876543210',
+            customerName: 'Walk-in Guest',
+            customerAddress: 'Shop Counter, Nanded',
             orderDiscountAmount: 0,
             allowNegativeStock: false,
             items: [{ variantId: '55555555-5555-4555-8555-555555555555', quantity: 1, discountAmount: 0 }],
@@ -154,7 +164,8 @@ describe('Phase 6: Custom POS, Split Payments, Offline Sync & Cash Close', () =>
 
     const updateSpy = vi
       .spyOn(prisma.cashSession, 'update')
-      .mockImplementation(async ({ data }: { data: Record<string, unknown> }) => data as never);
+      .mockImplementation(((async ({ data }: { data: Record<string, unknown> }) =>
+        data) as unknown) as never);
     vi.spyOn(prisma.auditLog, 'create').mockResolvedValue({} as never);
 
     const closed = await PosService.closeCashSession(

@@ -52,7 +52,7 @@ const HERO_SLIDES = [
     badge: '3–4 HR VENUE SETUP · NANDED',
     title: 'Birthday & Event Party Decoration',
     subtitle: 'Our team arrives 3–4 hours prior to set up balloons, lights & backdrop curtains.',
-    ctaLabel: 'Book Party Setup',
+    ctaLabel: 'Book Event Setup',
     target: 'party' as const,
     image: HERO_BANNER_IMAGES.partySetup,
   },
@@ -271,7 +271,7 @@ export function HomeScreen({ navigation }: Props) {
           </TouchableOpacity>
           <TouchableOpacity onPress={() => openAction('party')} style={styles.quickTile}>
             <Ionicons name="sparkles-outline" size={20} color={COLORS.gold600} />
-            <Text style={styles.quickTileTitle}>Party Setup</Text>
+            <Text style={styles.quickTileTitle}>Event Setup</Text>
             <Text style={styles.quickTileSub}>3–4 Hr Venue Team</Text>
           </TouchableOpacity>
           <TouchableOpacity

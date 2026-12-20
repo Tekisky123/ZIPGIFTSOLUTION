@@ -83,6 +83,19 @@ export function TrackOrderScreen({ route }: Props) {
   }, []);
 
   useEffect(() => {
+    if (!user) {
+      setPhone('');
+      setOrderNumber('');
+      setTracked(null);
+      setErrorMsg(null);
+      return;
+    }
+    if (user.phone) {
+      setPhone((prev) => prev || user.phone!.replace(/^\+91/, ''));
+    }
+  }, [user]);
+
+  useEffect(() => {
     if (route.params?.orderNumber) {
       setOrderNumber(route.params.orderNumber);
       void lookupOrder(route.params.orderNumber, user?.phone ?? undefined);

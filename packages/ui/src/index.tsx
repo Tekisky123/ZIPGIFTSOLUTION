@@ -16,7 +16,7 @@ const TONE_CLASSES: Record<NonNullable<StatusBadgeProps['tone']>, string> = {
 export function StatusBadge({ label, tone = 'neutral' }: StatusBadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`}
     >
       {label}
     </span>

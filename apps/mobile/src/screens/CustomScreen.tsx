@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -67,7 +67,7 @@ const BUDGET_FILTERS = [
   { id: 'above1000', label: '₹1,000+', min: 1000, max: undefined },
 ] as const;
 
-const PICKER_PAGE_SIZE = 20;
+const PICKER_PAGE_SIZE = 6;
 
 interface SelectedHamperEntry {
   product: MobileProduct;
@@ -77,6 +77,7 @@ interface SelectedHamperEntry {
 export function CustomScreen({ navigation, route }: Props) {
   const user = useMobileAuthStore((s) => s.user);
   const addItem = useMobileCartStore((s) => s.addItem);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const [mode, setMode] = useState<'hamper' | 'quote' | 'party' | 'samples'>(
     route.params?.initialMode ?? 'hamper',
@@ -103,7 +104,7 @@ export function CustomScreen({ navigation, route }: Props) {
   const [refImages, setRefImages] = useState<string[]>([]);
   const [instagramUrl, setInstagramUrl] = useState('');
   const [quotePhone, setQuotePhone] = useState(user?.phone?.replace(/^\+91/, '') ?? '');
-  const [quoteAddress, setQuoteAddress] = useState('Nanded, Maharashtra');
+  const [quoteAddress, setQuoteAddress] = useState('');
   const [quoteNotes, setQuoteNotes] = useState('');
   const [myQuotes, setMyQuotes] = useState<QuoteItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -126,10 +127,43 @@ export function CustomScreen({ navigation, route }: Props) {
   }, [route.params]);
 
   useEffect(() => {
-    if (user?.phone) {
+    if (!user) {
+      setQuotePhone('');
+      setQuoteAddress('');
+      setQuoteNotes('');
+      setRefImages([]);
+      setInstagramUrl('');
+      setMyQuotes([]);
+      setConfirmedOrderNumber(null);
+      setQuoteError(null);
+      setVenue('');
+      setCardMessage('');
+      setRecipient('Wife / Anniversary Surprise');
+      setSelectedMap({});
+      setBagFeedback(null);
+      return;
+    }
+
+    if (user.phone) {
       setQuotePhone((prev) => prev || user.phone!.replace(/^\+91/, ''));
     }
-  }, [user?.phone]);
+
+    let active = true;
+    mobileApiFetch<
+      Array<{ line1: string; city: string; state: string; pincode: string; isDefault: boolean }>
+    >('/storefront/addresses')
+      .then((res) => {
+        if (!active || !res.success || !Array.isArray(res.data) || res.data.length === 0) return;
+        const preferred = res.data.find((a) => a.isDefault) ?? res.data[0]!;
+        const formatted = `${preferred.line1}, ${preferred.city}, ${preferred.state} - ${preferred.pincode}`;
+        setQuoteAddress((prev) => prev || formatted);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -458,7 +492,7 @@ export function CustomScreen({ navigation, route }: Props) {
         giftWrapRequired: false,
         giftMessage:
           idx === 0
-            ? `[3–4 Hr Party Setup · ${setupTier}] Venue: ${venue} | Event Time: ${eventTime}`
+            ? `[3–4 Hr Event Setup · ${setupTier}] Venue: ${venue} | Event Time: ${eventTime}`
             : undefined,
         imageUrl: resolveMediaUrl(p.images?.[0]?.url) ?? undefined,
       });
@@ -483,13 +517,13 @@ export function CustomScreen({ navigation, route }: Props) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Custom Hampers &amp; Party Setup</Text>
+        <Text style={styles.headerTitle}>Custom Hampers &amp; Event Setup</Text>
         <View style={styles.modeTabs}>
           {([
             ['hamper', 'Combine'],
             ['samples', 'Samples'],
             ['quote', 'Photo Quote'],
-            ['party', 'Party Setup'],
+            ['party', 'Event Setup'],
           ] as const).map(([key, label]) => (
             <TouchableOpacity
               key={key}
@@ -505,7 +539,15 @@ export function CustomScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.scroll,
+          (mode === 'hamper' || mode === 'party') &&
+            selectedEntries.length > 0 && { paddingBottom: 88 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         {mode === 'samples' ? (
           <DeliveredSampleShowcase
             initialCategory={sampleCategory}
@@ -532,7 +574,7 @@ export function CustomScreen({ navigation, route }: Props) {
               <View style={{ flex: 1 }}>
                 <Text style={styles.samplesTeaserTitle}>
                   {mode === 'party'
-                    ? 'Party Setup Photos & Videos'
+                    ? 'Event Setup Photos & Videos'
                     : 'Delivered Hamper Photos & Videos'}
                 </Text>
                 <Text style={styles.samplesTeaserSub}>
@@ -622,7 +664,12 @@ export function CustomScreen({ navigation, route }: Props) {
               </View>
 
               <Text style={styles.countMeta}>
-                Showing {stocked.length} of {totalProducts} in-stock gifts
+                {totalProducts > 0
+                  ? `Showing ${(page - 1) * PICKER_PAGE_SIZE + 1}–${Math.min(
+                      (page - 1) * PICKER_PAGE_SIZE + stocked.length,
+                      totalProducts,
+                    )} of ${totalProducts} in-stock gifts`
+                  : '0 in-stock gifts'}
               </Text>
 
               {loadingProducts ? (
@@ -650,9 +697,11 @@ export function CustomScreen({ navigation, route }: Props) {
                           <Ionicons name="gift-outline" size={18} color={COLORS.navy700} />
                         )}
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.pickName}>{p.name}</Text>
-                        <Text style={styles.pickMeta}>
+                      <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
+                        <Text style={styles.pickName} numberOfLines={2}>
+                          {p.name}
+                        </Text>
+                        <Text style={styles.pickMeta} numberOfLines={1}>
                           {p.category?.name ?? 'Gift'} · ₹{v.discountPrice ?? v.sellingPrice}
                         </Text>
                       </View>
@@ -662,18 +711,29 @@ export function CustomScreen({ navigation, route }: Props) {
                 })
               )}
 
-              {page < totalPages ? (
-                <TouchableOpacity
-                  onPress={() => void loadProductsPage(page + 1, true)}
-                  disabled={loadingMore}
-                  style={styles.loadMoreBtn}
-                >
-                  <Text style={styles.loadMoreText}>
-                    {loadingMore
-                      ? 'Loading more gifts...'
-                      : `Load More Gifts (${stocked.length} / ${totalProducts}) →`}
+              {totalPages > 1 ? (
+                <View style={styles.pagerBar}>
+                  <TouchableOpacity
+                    disabled={page <= 1 || loadingProducts}
+                    onPress={() => void loadProductsPage(page - 1, false)}
+                    style={[styles.pagerBtn, (page <= 1 || loadingProducts) && styles.pagerBtnDisabled]}
+                  >
+                    <Text style={styles.pagerBtnText}>‹ Prev</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.pagerInfo}>
+                    Page {page} of {totalPages}
                   </Text>
-                </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={page >= totalPages || loadingProducts}
+                    onPress={() => void loadProductsPage(page + 1, false)}
+                    style={[
+                      styles.pagerBtn,
+                      (page >= totalPages || loadingProducts) && styles.pagerBtnDisabled,
+                    ]}
+                  >
+                    <Text style={styles.pagerBtnText}>Next ›</Text>
+                  </TouchableOpacity>
+                </View>
               ) : null}
             </View>
 
@@ -776,6 +836,21 @@ export function CustomScreen({ navigation, route }: Props) {
               )}
             </View>
           </>
+        ) : !user ? (
+          <View style={styles.authGateCard}>
+            <Ionicons name="lock-closed-outline" size={26} color={COLORS.navy900} />
+            <Text style={styles.cardTitle}>Sign In Required for Photo Quote</Text>
+            <Text style={styles.subText}>
+              Sign in or create an account to upload hamper reference photos, view your saved
+              quotes, and receive price estimates securely.
+            </Text>
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Auth', undefined)}
+              style={styles.primaryBtn}
+            >
+              <Text style={styles.primaryBtnText}>Sign In / Register →</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Upload Inspiration Photo or Instagram Reel</Text>
@@ -915,6 +990,22 @@ export function CustomScreen({ navigation, route }: Props) {
           </View>
         )}
       </ScrollView>
+      {(mode === 'hamper' || mode === 'party') && selectedEntries.length > 0 ? (
+        <View style={styles.stickyFooter}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.stickyCount}>
+              {selectedEntries.length} item{selectedEntries.length > 1 ? 's' : ''} selected
+            </Text>
+            <Text style={styles.stickyTotal}>₹{selectedTotal}</Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            style={styles.stickyBtn}
+          >
+            <Text style={styles.stickyBtnText}>Continue to Step 2 ↓</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -1132,8 +1223,8 @@ const styles = StyleSheet.create({
   budgetChipTextActive: { color: COLORS.navy950, fontWeight: '900' },
   countMeta: { fontSize: 11, color: COLORS.slate500, fontWeight: '600' },
   pickThumbWrap: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: 8,
     backgroundColor: COLORS.navy50,
     borderWidth: 1,
@@ -1144,15 +1235,65 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   pickThumb: { width: '100%', height: '100%' },
-  loadMoreBtn: {
-    borderWidth: 1,
-    borderColor: COLORS.navy900,
-    borderRadius: 10,
-    paddingVertical: 10,
+  pagerBar: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 4,
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 6,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.slate100,
   },
-  loadMoreText: { fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
+  pagerBtn: {
+    backgroundColor: COLORS.navy900,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  pagerBtnDisabled: {
+    opacity: 0.38,
+  },
+  pagerBtnText: {
+    color: COLORS.gold400,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  pagerInfo: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.navy900,
+  },
+  stickyFooter: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 10,
+    maxWidth: 696,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.navy900,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  stickyCount: { color: COLORS.navy100, fontSize: 11, fontWeight: '600' },
+  stickyTotal: { color: COLORS.gold400, fontSize: 15, fontWeight: '900' },
+  stickyBtn: {
+    backgroundColor: COLORS.gold500,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  stickyBtnText: { color: COLORS.navy950, fontSize: 12, fontWeight: '900' },
   samplesTeaserBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1174,4 +1315,12 @@ const styles = StyleSheet.create({
   samplesTeaserTitle: { color: COLORS.white, fontSize: 13, fontWeight: '800' },
   samplesTeaserSub: { color: COLORS.navy100, fontSize: 11, marginTop: 1 },
   samplesTeaserCta: { color: COLORS.gold400, fontSize: 12, fontWeight: '900' },
+  authGateCard: {
+    backgroundColor: COLORS.gold50,
+    borderRadius: 16,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+    gap: 10,
+  },
 });

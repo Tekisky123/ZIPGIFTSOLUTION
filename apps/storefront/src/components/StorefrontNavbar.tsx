@@ -68,7 +68,7 @@ export function StorefrontNavbar({ subtitle = 'Nanded Gift Studio' }: Storefront
             Hampers
           </Link>
           <Link href="/party-setup" className={navLinkClass('/party-setup')}>
-            Party Setup
+            Event Setup
           </Link>
           <Link href="/track" className={navLinkClass('/track')}>
             Track

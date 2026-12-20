@@ -60,6 +60,7 @@ export function SpinOfferModal({ currentRoute }: { currentRoute?: string }) {
   const [spinning, setSpinning] = useState(false);
   const [wonOffer, setWonOffer] = useState<WheelSlice | null>(null);
   const [alreadyClaimed, setAlreadyClaimed] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const rotationAnim = useRef(new Animated.Value(0)).current;
@@ -142,6 +143,19 @@ export function SpinOfferModal({ currentRoute }: { currentRoute?: string }) {
     } catch {
       setError('Unable to reach offer server right now.');
       setSpinning(false);
+    }
+  }
+
+  async function handleCopyCode(code: string) {
+    try {
+      const clip = (globalThis as { navigator?: { clipboard?: { writeText?: (t: string) => Promise<void> } } }).navigator?.clipboard;
+      if (clip?.writeText) {
+        await clip.writeText(code);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
     }
   }
 
@@ -261,11 +275,22 @@ export function SpinOfferModal({ currentRoute }: { currentRoute?: string }) {
                       : 'CONGRATULATIONS! YOU WON'}
                   </Text>
                   <Text style={styles.wonTitle}>{wonOffer.title}</Text>
-                  <View style={styles.wonCodePill}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => void handleCopyCode(wonOffer.code)}
+                    style={styles.wonCodePill}
+                    accessibilityLabel="Copy coupon code"
+                  >
                     <Text selectable style={styles.wonCodeText}>
                       {wonOffer.code}
                     </Text>
-                  </View>
+                    <Ionicons
+                      name={copied ? 'checkmark' : 'copy-outline'}
+                      size={16}
+                      color={COLORS.navy950}
+                    />
+                    {copied ? <Text style={styles.copiedText}>Copied</Text> : null}
+                  </TouchableOpacity>
                   <Text style={styles.wonMeta}>
                     Auto-saved for Checkout (Min. order ₹{wonOffer.minOrderAmount}).
                   </Text>
@@ -491,10 +516,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   wonCodePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: COLORS.gold500,
     borderRadius: 8,
     paddingHorizontal: 14,
-    paddingVertical: 5,
+    paddingVertical: 6,
+  },
+  copiedText: {
+    color: COLORS.navy950,
+    fontSize: 11,
+    fontWeight: '800',
   },
   wonCodeText: {
     color: COLORS.navy950,

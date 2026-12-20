@@ -73,7 +73,7 @@ export function SiteFooter() {
               </li>
               <li>
                 <Link href="/custom-hamper" className="hover:text-gold-400 hover:underline">
-                  Custom Hampers &amp; Party Setup
+                  Custom Hampers &amp; Event Setup
                 </Link>
               </li>
             </ul>

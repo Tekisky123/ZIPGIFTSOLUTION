@@ -116,12 +116,12 @@ const OFFER_SLIDES = [
   {
     fullCover: false,
     badge: '3–4 Hours Express Setup · Nanded',
-    thumbLabel: '3–4 Hr Party Setup',
+    thumbLabel: '3–4 Hr Event Setup',
     title: 'Birthday Party & Small Event Decoration at Your Venue',
     subtitle:
       'Order party decoration items & schedule our delivery boy 3–4 hours before your event — we bring, inflate, install balloons & set up your entire venue.',
     highlight: 'Setup Charges Vary by Event Size · Same-Day Venue Slots Open',
-    ctaLabel: 'Book Party Setup',
+    ctaLabel: 'Book Event Setup',
     ctaHref: '/party-setup',
     secondaryLabel: 'Browse Party Decor',
     secondaryHref: '/shop?search=Balloon',
@@ -548,7 +548,12 @@ export default function StorefrontHomePage() {
                     )}
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-500">{p.category.name}</span>
+                    <span
+                      className="min-w-0 truncate text-[11px] font-medium text-slate-500"
+                      title={p.category.name}
+                    >
+                      {p.category.name}
+                    </span>
                     <StatusBadge label={`In Stock (${avail})`} tone="success" />
                   </div>
                   <h3 className="mt-1 font-bold text-navy-900 group-hover:text-gold-600">{p.name}</h3>

@@ -32,6 +32,9 @@ describe('Phase 7: Customer Storefront Checkout Auth, Personalisation & Stock Re
 
   it('reserves inventory, computes inter-state IGST & gift wrap fee on authenticated checkout', async () => {
     vi.spyOn(prisma.order, 'findUnique').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.customerAddress, 'findMany').mockResolvedValueOnce([
+      { line1: '12 MG Road', pincode: '560001' },
+    ] as never);
     vi.spyOn(prisma.customerProfile, 'findUnique').mockResolvedValueOnce({
       id: 'cust-prof-1',
       userId: 'user-cust-1',
