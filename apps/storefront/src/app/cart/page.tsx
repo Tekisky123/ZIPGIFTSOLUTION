@@ -17,7 +17,7 @@ interface StockCheckRow {
 }
 
 export default function CartPage() {
-  const { items, updateQty, removeItem } = useCartStore();
+  const { items, hasHydrated, updateQty, toggleGiftWrap, removeItem } = useCartStore();
   const user = useCustomerAuthStore((s) => s.user);
   const [stockMap, setStockMap] = useState<Record<string, StockCheckRow>>({});
   const [couponDiscount, setCouponDiscount] = useState(0);
@@ -51,20 +51,26 @@ export default function CartPage() {
     0,
   );
   const subtotal = itemsSubtotal + giftWrapTotal;
-  const finalEstimate = Math.max(0, subtotal - couponDiscount);
-  const amountRemainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - finalEstimate);
+  const shippingFee = items.length === 0 || subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : 79;
+  const finalEstimate = Math.max(0, Number((subtotal + shippingFee - couponDiscount).toFixed(2)));
+  const amountRemainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
   const freeDeliveryProgressPct = Math.min(
     100,
-    Math.round((finalEstimate / FREE_DELIVERY_THRESHOLD) * 100),
+    Math.round((subtotal / FREE_DELIVERY_THRESHOLD) * 100),
   );
+
+  const requestedByVariant = items.reduce<Record<string, number>>((acc, item) => {
+    acc[item.variantId] = (acc[item.variantId] ?? 0) + item.quantity;
+    return acc;
+  }, {});
 
   const hasStockIssue = items.some((i) => {
     const info = stockMap[i.variantId];
-    return info ? info.availableQty < i.quantity : false;
+    return info ? info.availableQty < (requestedByVariant[i.variantId] ?? i.quantity) : false;
   });
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <main className="mx-auto min-h-[68vh] max-w-6xl px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-gold-500/30 pb-5">
         <div className="flex items-center gap-3">
           <Link href="/">
@@ -87,7 +93,27 @@ export default function CartPage() {
         </div>
       </header>
 
-      {items.length === 0 ? (
+      {!hasHydrated ? (
+        <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_390px]">
+          <div className="space-y-3">
+            {[0, 1].map((idx) => (
+              <div
+                key={idx}
+                className="h-28 animate-pulse rounded-2xl border border-navy-100 bg-white p-5"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="h-16 w-16 rounded-xl bg-slate-100" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 w-44 rounded bg-slate-100" />
+                    <div className="h-3 w-28 rounded bg-slate-100" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="h-64 animate-pulse rounded-2xl border border-navy-100 bg-white p-5" />
+        </div>
+      ) : items.length === 0 ? (
         <section className="mx-auto mt-10 max-w-xl rounded-3xl border border-gold-500/30 bg-white p-10 text-center shadow-sm">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-navy-900 text-2xl text-gold-400 shadow-sm ring-2 ring-gold-500/40">
             🎁
@@ -154,11 +180,15 @@ export default function CartPage() {
               <div className="space-y-3">
                 {items.map((item, idx) => {
                   const stockInfo = stockMap[item.variantId];
+                  const totalVariantRequested = requestedByVariant[item.variantId] ?? item.quantity;
+                  const otherRowsQty = totalVariantRequested - item.quantity;
                   const outOfStock = stockInfo ? stockInfo.availableQty <= 0 : false;
                   const shortStock = stockInfo
-                    ? stockInfo.availableQty > 0 && stockInfo.availableQty < item.quantity
+                    ? stockInfo.availableQty > 0 && stockInfo.availableQty < totalVariantRequested
                     : false;
-                  const maxQty = stockInfo && stockInfo.availableQty > 0 ? stockInfo.availableQty : 50;
+                  const maxQty = stockInfo
+                    ? Math.max(item.quantity, stockInfo.availableQty - otherRowsQty)
+                    : 50;
                   const itemWrapCost = item.giftWrapRequired ? 49 * item.quantity : 0;
                   const lineTotal = item.unitPrice * item.quantity + itemWrapCost;
 
@@ -210,25 +240,29 @@ export default function CartPage() {
                             </div>
 
                             {/* Personalisation & Wrap Tags */}
-                            {(item.giftWrapRequired || item.customNameText || item.giftMessage) && (
-                              <div className="flex flex-wrap gap-1.5 pt-1">
-                                {item.giftWrapRequired ? (
-                                  <span className="rounded-full border border-gold-400 bg-gold-50 px-2.5 py-0.5 text-[11px] font-semibold text-navy-900">
-                                    Gift Wrap +₹49/pc
-                                  </span>
-                                ) : null}
-                                {item.customNameText ? (
-                                  <span className="rounded-full border border-navy-100 bg-navy-50 px-2.5 py-0.5 text-[11px] font-medium text-navy-900">
-                                    Name: {item.customNameText}
-                                  </span>
-                                ) : null}
-                                {item.giftMessage ? (
-                                  <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-700">
-                                    Note: &ldquo;{item.giftMessage}&rdquo;
-                                  </span>
-                                ) : null}
-                              </div>
-                            )}
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleGiftWrap(idx)}
+                                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                                  item.giftWrapRequired
+                                    ? 'border-gold-400 bg-gold-50 text-navy-900 hover:bg-gold-100'
+                                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-gold-400 hover:text-navy-900'
+                                }`}
+                              >
+                                {item.giftWrapRequired ? '✓ Gift Wrap +₹49/pc' : '+ Add Gift Wrap (₹49/pc)'}
+                              </button>
+                              {item.customNameText ? (
+                                <span className="rounded-full border border-navy-100 bg-navy-50 px-2.5 py-0.5 text-[11px] font-medium text-navy-900">
+                                  Name: {item.customNameText}
+                                </span>
+                              ) : null}
+                              {item.giftMessage ? (
+                                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] text-slate-700">
+                                  Note: &ldquo;{item.giftMessage}&rdquo;
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
                         </div>
 
@@ -307,7 +341,7 @@ export default function CartPage() {
                 <div className="flex items-center justify-between text-slate-600">
                   <dt>Premium Gift Wrapping</dt>
                   <dd className="font-semibold text-navy-900">
-                    {giftWrapTotal > 0 ? `₹{giftWrapTotal}` : '₹0'}
+                    {giftWrapTotal > 0 ? `₹${giftWrapTotal}` : '₹0'}
                   </dd>
                 </div>
                 {couponDiscount > 0 ? (
@@ -317,9 +351,9 @@ export default function CartPage() {
                   </div>
                 ) : null}
                 <div className="flex items-center justify-between text-slate-600">
-                  <dt>Local Nanded Delivery</dt>
+                  <dt>Delivery Charge</dt>
                   <dd className="font-semibold text-emerald-700">
-                    {amountRemainingForFreeDelivery === 0 ? 'FREE' : 'Shown at checkout'}
+                    {shippingFee === 0 ? 'FREE' : `₹${shippingFee}`}
                   </dd>
                 </div>
               </dl>
@@ -330,13 +364,19 @@ export default function CartPage() {
                     Estimated Total
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {couponDiscount > 0 ? `Includes ₹${couponDiscount} savings` : 'Inclusive of gift wrap'}
+                    {couponDiscount > 0
+                      ? `Includes ₹${couponDiscount} savings`
+                      : shippingFee === 0
+                        ? 'Inclusive of gift wrap & free delivery'
+                        : 'Inclusive of gift wrap & shipping'}
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="text-2xl font-bold text-navy-900">₹{finalEstimate}</div>
                   {couponDiscount > 0 ? (
-                    <div className="text-xs text-slate-400 line-through">₹{subtotal}</div>
+                    <div className="text-xs text-slate-400 line-through">
+                      ₹{subtotal + shippingFee}
+                    </div>
                   ) : null}
                 </div>
               </div>

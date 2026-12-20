@@ -54,10 +54,20 @@ export function SpinOfferModal() {
   const [spinning, setSpinning] = useState(false);
   const [rotation, setRotation] = useState(0);
   const [wonOffer, setWonOffer] = useState<WheelSlice | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const hideFloating =
-    pathname === '/checkout' || pathname === '/login' || pathname === '/register';
+    pathname === '/cart' ||
+    pathname === '/checkout' ||
+    pathname === '/login' ||
+    pathname === '/register';
+
+  useEffect(() => {
+    const onOpenSpin = () => setOpen(true);
+    window.addEventListener('gso-open-spin', onOpenSpin);
+    return () => window.removeEventListener('gso-open-spin', onOpenSpin);
+  }, []);
 
   useEffect(() => {
     fetch(`${API_BASE}/offers/wheel`)
@@ -67,6 +77,35 @@ export function SpinOfferModal() {
       })
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!wonOffer && appliedCouponCode && slices.length > 0) {
+      const matched = slices.find((s) => s.code === appliedCouponCode);
+      if (matched) setWonOffer(matched);
+    }
+  }, [wonOffer, appliedCouponCode, slices]);
+
+  async function handleCopyCoupon(code: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const el = document.createElement('textarea');
+        el.value = code;
+        el.setAttribute('readonly', '');
+        el.style.position = 'absolute';
+        el.style.left = '-9999px';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  }
 
   useEffect(() => {
     if (hideFloating || slices.length === 0) return;
@@ -234,9 +273,30 @@ export function SpinOfferModal() {
                   Congratulations! You Won
                 </div>
                 <div className="mt-1 text-lg font-extrabold text-white">{wonOffer.title}</div>
-                <div className="mt-2 inline-block rounded-lg bg-gold-500 px-3 py-1 font-mono text-sm font-black text-navy-950">
-                  {wonOffer.code}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCoupon(wonOffer.code)}
+                  title="Copy coupon code"
+                  aria-label="Copy coupon code"
+                  className="mt-2 inline-flex items-center gap-2 rounded-lg bg-gold-500 px-3.5 py-1.5 font-mono text-sm font-black text-navy-950 transition hover:bg-gold-400"
+                >
+                  <span>{wonOffer.code}</span>
+                  {copied ? (
+                    <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 text-emerald-900">
+                      <path
+                        fillRule="evenodd"
+                        d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 011.414-1.42L8.5 12.09l6.79-6.8a1 1 0 011.414 0z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="h-4 w-4">
+                      <rect x="9" y="9" width="13" height="13" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                  )}
+                  {copied ? <span className="font-sans text-[11px] font-bold">Copied</span> : null}
+                </button>
                 <p className="mt-1.5 text-[11px] text-slate-300">
                   Automatically saved to your bag (Min. order ₹{wonOffer.minOrderAmount}).
                 </p>

@@ -15,7 +15,9 @@ export function StorefrontNavbar({ subtitle = 'Nanded Gift Studio' }: Storefront
   const pathname = usePathname();
   const router = useRouter();
   const user = useCustomerAuthStore((s) => s.user);
+  const authHydrated = useCustomerAuthStore((s) => s.hasHydrated);
   const cartCount = useCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
+  const cartHydrated = useCartStore((s) => s.hasHydrated);
   const [query, setQuery] = useState('');
 
   function handleSearch(e: React.FormEvent) {
@@ -70,8 +72,15 @@ export function StorefrontNavbar({ subtitle = 'Nanded Gift Studio' }: Storefront
           <Link href="/party-setup" className={navLinkClass('/party-setup')}>
             Event Setup
           </Link>
-          <Link href="/track" className={navLinkClass('/track')}>
-            Track
+          <Link
+            href="/orders"
+            className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+              pathname === '/orders' || pathname === '/track'
+                ? 'bg-gold-500/20 text-gold-400 ring-1 ring-gold-400/40'
+                : 'text-slate-100 hover:bg-white/10 hover:text-gold-400'
+            }`}
+          >
+            My Orders
           </Link>
           <Link
             href="/wishlist"
@@ -89,9 +98,11 @@ export function StorefrontNavbar({ subtitle = 'Nanded Gift Studio' }: Storefront
             href="/cart"
             className="rounded-full border border-gold-400/60 bg-navy-950 px-3.5 py-1.5 text-sm font-bold text-gold-400 transition hover:bg-gold-500 hover:text-navy-950"
           >
-            Cart ({cartCount})
+            {cartHydrated ? `Cart (${cartCount})` : 'Cart'}
           </Link>
-          {user ? (
+          {!authHydrated ? (
+            <span className="inline-block h-8 w-20 animate-pulse rounded-full bg-gold-500/40" />
+          ) : user ? (
             <Link
               href="/account"
               className="rounded-full bg-gold-500 px-3.5 py-1.5 text-sm font-bold text-navy-950 transition hover:bg-gold-400"

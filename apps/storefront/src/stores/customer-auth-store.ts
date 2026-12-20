@@ -11,6 +11,8 @@ export interface CustomerUser {
 interface CustomerAuthState {
   accessToken: string | null;
   user: CustomerUser | null;
+  hasHydrated: boolean;
+  setHasHydrated: (hydrated: boolean) => void;
   setSession: (accessToken: string, user: CustomerUser) => void;
   setAccessToken: (accessToken: string) => void;
   clearSession: () => void;
@@ -21,10 +23,25 @@ export const useCustomerAuthStore = create<CustomerAuthState>()(
     (set) => ({
       accessToken: null,
       user: null,
+      hasHydrated: false,
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
       setSession: (accessToken, user) => set({ accessToken, user }),
       setAccessToken: (accessToken) => set({ accessToken }),
       clearSession: () => set({ accessToken: null, user: null }),
     }),
-    { name: 'gso-storefront-auth' }
+    {
+      name: 'gso-storefront-auth',
+      partialize: (state) => ({
+        accessToken: state.accessToken,
+        user: state.user,
+      }),
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          state.setHasHydrated(true);
+        } else if (typeof window !== 'undefined') {
+          queueMicrotask(() => useCustomerAuthStore.setState({ hasHydrated: true }));
+        }
+      },
+    },
   )
 );

@@ -6,6 +6,9 @@ import { useRouter } from 'next/navigation';
 import { INDIAN_STATES } from '@gso/shared';
 import { StatusBadge } from '@gso/ui';
 import { StorefrontNavbar } from '../../components/StorefrontNavbar';
+import type { HoverCategoryItem } from '../../components/CategoryHoverDropdown';
+import { WebCategoryPicker } from '../../components/WebCategoryPicker';
+import { WebAiGiftStudio } from '../../components/WebAiGiftStudio';
 import {
   CustomSampleShowcase,
   type StudioSampleItem,
@@ -79,12 +82,20 @@ export default function CustomHamperPage() {
 
   const [mode, setMode] = useState<'COMBO' | 'REFERENCE_QUOTE' | 'SAMPLES'>('COMBO');
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [pickerCategories, setPickerCategories] = useState<HoverCategoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [pickerCategory, setPickerCategory] = useState('');
+  const [pickerBudget, setPickerBudget] = useState<'all' | 'u500' | '500to1k' | '1kplus'>('all');
+  const [pickerPage, setPickerPage] = useState(1);
+  const [pickerTotalPages, setPickerTotalPages] = useState(1);
+  const [pickerTotalCount, setPickerTotalCount] = useState(0);
 
   // Shared / Combo State
   const [recipientType, setRecipientType] = useState<string>(SURPRISE_RECIPIENTS[0]);
   const [customRecipientLabel, setCustomRecipientLabel] = useState('');
-  const [selectedComboIds, setSelectedComboIds] = useState<string[]>([]);
+  const [selectedMap, setSelectedMap] = useState<Record<string, CatalogProduct>>({});
   const [includeResinOrHandmade, setIncludeResinOrHandmade] = useState(true);
   const [includeHamperWrap, setIncludeHamperWrap] = useState(true);
   const [hamperCardMessage, setHamperCardMessage] = useState('');
@@ -115,14 +126,58 @@ export default function CustomHamperPage() {
   }, [user]);
 
   useEffect(() => {
-    fetch(`${API_BASE}/catalog/products?status=ACTIVE&limit=40`)
+    const t = window.setTimeout(() => setDebouncedSearch(pickerSearch.trim()), 250);
+    return () => window.clearTimeout(t);
+  }, [pickerSearch]);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/catalog/categories`)
       .then((r) => r.json())
-      .then((j: { success: boolean; data?: CatalogProduct[] }) => {
-        if (j.success && j.data) setProducts(j.data);
+      .then((j: { success: boolean; data?: HoverCategoryItem[] }) => {
+        if (j.success && j.data) {
+          setPickerCategories(j.data);
+        }
       })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams({
+      status: 'ACTIVE',
+      inStockOnly: 'true',
+      page: String(pickerPage),
+      limit: '5',
+    });
+    if (debouncedSearch) params.set('search', debouncedSearch);
+    if (pickerCategory) params.set('categoryId', pickerCategory);
+    if (pickerBudget === 'u500') {
+      params.set('maxPrice', '499');
+    } else if (pickerBudget === '500to1k') {
+      params.set('minPrice', '500');
+      params.set('maxPrice', '1000');
+    } else if (pickerBudget === '1kplus') {
+      params.set('minPrice', '1001');
+    }
+
+    setLoading(true);
+    fetch(`${API_BASE}/catalog/products?${params.toString()}`)
+      .then((r) => r.json())
+      .then(
+        (j: {
+          success: boolean;
+          data?: CatalogProduct[];
+          meta?: { total?: number; totalPages?: number };
+        }) => {
+          if (j.success && j.data) {
+            setProducts(j.data);
+            setPickerTotalCount(j.meta?.total ?? j.data.length);
+            setPickerTotalPages(Math.max(1, j.meta?.totalPages ?? 1));
+          }
+        },
+      )
       .catch(() => undefined)
       .finally(() => setLoading(false));
-  }, []);
+  }, [pickerPage, debouncedSearch, pickerCategory, pickerBudget]);
 
   async function loadMyQuotes() {
     if (!accessToken) return;
@@ -145,11 +200,19 @@ export default function CustomHamperPage() {
     return avail > 0;
   });
 
-  function toggleComboVariant(variantId: string) {
+  function toggleComboProduct(product: CatalogProduct) {
+    const vId = product.variants[0]?.id;
+    if (!vId) return;
     setError(null);
-    setSelectedComboIds((prev) =>
-      prev.includes(variantId) ? prev.filter((id) => id !== variantId) : [...prev, variantId],
-    );
+    setSelectedMap((prev) => {
+      const next = { ...prev };
+      if (next[vId]) {
+        delete next[vId];
+      } else {
+        next[vId] = product;
+      }
+      return next;
+    });
   }
 
   function suggestComboForRecipient(targetRecipient: string) {
@@ -167,12 +230,14 @@ export default function CustomHamperPage() {
       return /birthday|hamper|teddy|frame|gift/.test(text);
     });
     const picks = (matched.length >= 2 ? matched : stockedProducts).slice(0, 2);
-    setSelectedComboIds(picks.map((p) => p.variants[0]!.id));
+    const nextMap: Record<string, CatalogProduct> = {};
+    for (const p of picks) {
+      if (p.variants[0]) nextMap[p.variants[0].id] = p;
+    }
+    setSelectedMap(nextMap);
   }
 
-  const chosenProducts = stockedProducts.filter(
-    (p) => p.variants[0] && selectedComboIds.includes(p.variants[0].id),
-  );
+  const chosenProducts = Object.values(selectedMap);
   const itemsSubtotal = chosenProducts.reduce((sum, p) => {
     const v = p.variants[0]!;
     return sum + Number(v.discountPrice ?? v.sellingPrice);
@@ -421,7 +486,7 @@ export default function CustomHamperPage() {
   return (
     <>
       <StorefrontNavbar subtitle="Custom Hamper & Resin Studio" />
-      <main className="mx-auto max-w-6xl overflow-x-hidden px-3 py-5 sm:px-4 sm:py-6">
+      <main className="mx-auto max-w-6xl overflow-x-hidden px-3 py-5 pb-24 sm:px-4 sm:py-6 sm:pb-24">
         <div className="rounded-2xl bg-navy-900 p-4 text-white ring-1 ring-gold-500/40 sm:p-6">
         <span className="inline-block rounded-full bg-gold-500/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-gold-400 sm:text-xs">
           1-Day Express Delivery · Custom Quote or Instant Combo
@@ -490,6 +555,8 @@ export default function CustomHamperPage() {
           {successMsg}
         </div>
       ) : null}
+
+      <WebAiGiftStudio defaultTool="combo" />
 
       {/* Signed-in Customer's Active Quote Estimates & Approvals (Completed orders live in /account) */}
       {(() => {
@@ -906,10 +973,10 @@ export default function CustomHamperPage() {
                 >
                   Quick-Pick Combo
                 </button>
-                {selectedComboIds.length > 0 ? (
+                {chosenProducts.length > 0 ? (
                   <button
                     type="button"
-                    onClick={() => setSelectedComboIds([])}
+                    onClick={() => setSelectedMap({})}
                     className="text-xs font-semibold text-rose-600 hover:underline"
                   >
                     Clear All
@@ -918,57 +985,173 @@ export default function CustomHamperPage() {
               </div>
             </div>
 
-            <div className="mt-4 space-y-2.5">
+            <div className="mt-3 space-y-2.5 border-b border-slate-100 pb-3">
+              <WebCategoryPicker
+                categories={pickerCategories}
+                value={pickerCategory}
+                onChange={(nextCatId) => {
+                  setPickerCategory(nextCatId);
+                  setPickerPage(1);
+                }}
+              />
+              <input
+                type="search"
+                placeholder="Search gifts by name or keyword..."
+                value={pickerSearch}
+                onChange={(e) => {
+                  setPickerSearch(e.target.value);
+                  setPickerPage(1);
+                }}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/60 px-3.5 py-2 text-xs text-navy-900 focus:border-gold-500 focus:bg-white focus:outline-none"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Any Price' },
+                    { id: 'u500', label: 'Under ₹500' },
+                    { id: '500to1k', label: '₹500–₹1,000' },
+                    { id: '1kplus', label: '₹1,000+' },
+                  ] as const
+                ).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      setPickerBudget(b.id);
+                      setPickerPage(1);
+                    }}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      pickerBudget === b.id
+                        ? 'border-gold-500 bg-navy-900 text-gold-400'
+                        : 'border-slate-200 bg-slate-50 text-navy-900 hover:bg-gold-50'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-3">
               {loading ? (
                 <p className="py-6 text-center text-sm text-slate-500">Loading available gifts...</p>
+              ) : stockedProducts.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  No in-stock gifts match this filter. Clear search or filters to browse all gifts.
+                </p>
               ) : (
-                stockedProducts.map((p) => {
-                  const v = p.variants[0]!;
-                  const checked = selectedComboIds.includes(v.id);
-                  const price = v.discountPrice ?? v.sellingPrice;
-                  const avail =
-                    v.inventoryBalances?.reduce((s, b) => s + Number(b.availableQty), 0) ?? 0;
-                  return (
-                    <label
-                      key={v.id}
-                      className={`flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3.5 transition ${
-                        checked
-                          ? 'border-gold-500 bg-navy-900 text-white shadow-sm'
-                          : 'border-slate-200 bg-white text-navy-900 hover:border-gold-400 hover:bg-gold-50'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleComboVariant(v.id)}
-                          className="shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-bold">{p.name}</div>
-                          <div
-                            className={`truncate text-xs ${checked ? 'text-gold-100' : 'text-slate-500'}`}
-                          >
-                            {p.category.name} · {avail} in stock
-                          </div>
-                        </div>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <div
-                          className={`text-sm font-extrabold ${
-                            checked ? 'text-gold-400' : 'text-navy-900'
+                <>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-500">
+                    <span>
+                      Showing {(pickerPage - 1) * 5 + 1}–
+                      {Math.min((pickerPage - 1) * 5 + stockedProducts.length, pickerTotalCount)} of{' '}
+                      {pickerTotalCount} in-stock gifts
+                    </span>
+                    {chosenProducts.length > 0 ? (
+                      <span className="font-bold text-navy-900">
+                        {chosenProducts.length} selected for hamper
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="max-h-[410px] space-y-2.5 overflow-y-auto pr-1">
+                    {stockedProducts.map((p) => {
+                      const v = p.variants[0]!;
+                      const checked = Boolean(selectedMap[v.id]);
+                      const price = v.discountPrice ?? v.sellingPrice;
+                      const avail =
+                        v.inventoryBalances?.reduce((s, b) => s + Number(b.availableQty), 0) ?? 0;
+                      return (
+                        <label
+                          key={v.id}
+                          className={`flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3.5 transition ${
+                            checked
+                              ? 'border-gold-500 bg-navy-900 text-white shadow-sm'
+                              : 'border-slate-200 bg-white text-navy-900 hover:border-gold-400 hover:bg-gold-50'
                           }`}
                         >
-                          ₹{price}
-                        </div>
-                        <StatusBadge
-                          label={checked ? 'Selected' : 'Add'}
-                          tone={checked ? 'brand' : 'neutral'}
-                        />
+                          <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleComboProduct(p)}
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-sm font-bold">{p.name}</div>
+                              <div
+                                className={`truncate text-xs ${
+                                  checked ? 'text-gold-100' : 'text-slate-500'
+                                }`}
+                              >
+                                {p.category.name} · {avail} in stock
+                              </div>
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <div
+                              className={`text-sm font-extrabold ${
+                                checked ? 'text-gold-400' : 'text-navy-900'
+                              }`}
+                            >
+                              ₹{price}
+                            </div>
+                            <StatusBadge
+                              label={checked ? 'Selected' : 'Add'}
+                              tone={checked ? 'brand' : 'neutral'}
+                            />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {pickerTotalPages > 1 ? (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+                      <button
+                        type="button"
+                        disabled={pickerPage <= 1}
+                        onClick={() => setPickerPage((p) => Math.max(1, p - 1))}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-navy-900 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        ← Previous
+                      </button>
+                      <div className="flex items-center gap-1">
+                        {Array.from({ length: Math.min(pickerTotalPages, 5) }, (_, idx) => {
+                          const startPage = Math.max(
+                            1,
+                            Math.min(pickerPage - 2, pickerTotalPages - 4),
+                          );
+                          const pNum = startPage + idx;
+                          if (pNum > pickerTotalPages) return null;
+                          return (
+                            <button
+                              key={pNum}
+                              type="button"
+                              onClick={() => setPickerPage(pNum)}
+                              className={`h-7 min-w-[28px] rounded-lg px-2 text-xs font-bold transition ${
+                                pickerPage === pNum
+                                  ? 'bg-navy-900 text-gold-400'
+                                  : 'border border-slate-200 text-navy-900 hover:bg-gold-50'
+                              }`}
+                            >
+                              {pNum}
+                            </button>
+                          );
+                        })}
+                        <span className="ml-1.5 text-[11px] font-medium text-slate-500">
+                          of {pickerTotalPages}
+                        </span>
                       </div>
-                    </label>
-                  );
-                })
+                      <button
+                        type="button"
+                        disabled={pickerPage >= pickerTotalPages}
+                        onClick={() => setPickerPage((p) => Math.min(pickerTotalPages, p + 1))}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-navy-900 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        Next →
+                      </button>
+                    </div>
+                  ) : null}
+                </>
               )}
             </div>
           </section>

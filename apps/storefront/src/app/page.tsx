@@ -6,6 +6,8 @@ import { INITIAL_GIFT_CATEGORIES } from '@gso/shared';
 import { StatusBadge } from '@gso/ui';
 import { CategoryArtworkHeader } from '../components/CategoryArtworkHeader';
 import { StorefrontNavbar } from '../components/StorefrontNavbar';
+import { WebAiGiftStudio } from '../components/WebAiGiftStudio';
+import { useCustomerAuthStore } from '../stores/customer-auth-store';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
@@ -148,6 +150,7 @@ const OFFER_SLIDES = [
 ] as const;
 
 export default function StorefrontHomePage() {
+  const user = useCustomerAuthStore((s) => s.user);
   const [activeSlide, setActiveSlide] = useState(0);
   const [activeSale, setActiveSale] = useState(0);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
@@ -424,15 +427,19 @@ export default function StorefrontHomePage() {
           <span className="mt-2 inline-block text-[11px] font-bold text-gold-600">Book Setup →</span>
         </Link>
         <Link
-          href="/track"
+          href={user ? '/orders' : '/track'}
           className="group rounded-2xl bg-white p-4 shadow-sm ring-1 ring-navy-100 transition hover:-translate-y-0.5 hover:ring-gold-500"
         >
-          <div className="text-xs font-bold uppercase tracking-wide text-gold-600">Live Tracking</div>
+          <div className="text-xs font-bold uppercase tracking-wide text-gold-600">
+            {user ? 'My Orders' : 'Live Tracking'}
+          </div>
           <div className="mt-1 text-sm font-bold text-navy-900 group-hover:text-gold-600">
             WhatsApp &amp; SMS Order Alerts
           </div>
           <p className="mt-0.5 text-xs text-slate-600">Instant confirmation &amp; delivery notifications.</p>
-          <span className="mt-2 inline-block text-[11px] font-bold text-gold-600">Track Order →</span>
+          <span className="mt-2 inline-block text-[11px] font-bold text-gold-600">
+            {user ? 'View My Orders →' : 'Track Order →'}
+          </span>
         </Link>
       </section>
 
@@ -506,6 +513,9 @@ export default function StorefrontHomePage() {
           </div>
         </div>
       </section>
+
+      {/* AI Gift Studio (Collapsible Gift Finder & Hamper Combo Builder) */}
+      <WebAiGiftStudio />
 
       {/* Live Trending Gifts Strip */}
       <section className="mt-12">

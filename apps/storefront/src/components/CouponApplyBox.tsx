@@ -9,6 +9,7 @@ interface CouponApplyBoxProps {
   itemsSubtotal: number;
   giftWrapTotal: number;
   onDiscountChange?: (discountAmount: number) => void;
+  onValidCouponChange?: (validCode: string | null) => void;
 }
 
 /** Shared Coupon / Spin-Wheel Promo validator for Cart and Checkout. */
@@ -16,6 +17,7 @@ export function CouponApplyBox({
   itemsSubtotal,
   giftWrapTotal,
   onDiscountChange,
+  onValidCouponChange,
 }: CouponApplyBoxProps) {
   const { appliedCouponCode, setAppliedCouponCode } = useCartStore();
   const [inputCode, setInputCode] = useState(appliedCouponCode);
@@ -31,6 +33,7 @@ export function CouponApplyBox({
       setStatusNote(null);
       setError(null);
       onDiscountChange?.(0);
+      onValidCouponChange?.(null);
       return;
     }
 
@@ -56,6 +59,7 @@ export function CouponApplyBox({
         setStatusNote(null);
         setError(json.error?.message ?? 'Invalid coupon code');
         onDiscountChange?.(0);
+        onValidCouponChange?.(null);
         return;
       }
       setAppliedCouponCode(json.data.coupon.code);
@@ -63,8 +67,10 @@ export function CouponApplyBox({
       setDiscountAmount(json.data.discountAmount);
       setStatusNote(json.data.note);
       onDiscountChange?.(json.data.discountAmount);
+      onValidCouponChange?.(json.data.coupon.code);
     } catch {
       setError('Could not validate coupon code right now.');
+      onValidCouponChange?.(null);
     } finally {
       setChecking(false);
     }
@@ -79,19 +85,29 @@ export function CouponApplyBox({
       setStatusNote(null);
       setError(null);
       onDiscountChange?.(0);
+      onValidCouponChange?.(null);
     }
   }, [appliedCouponCode, itemsSubtotal, giftWrapTotal]);
 
   return (
     <div className="rounded-xl border border-gold-400/50 bg-gold-50/60 p-3.5">
-      <div className="text-xs font-bold text-navy-900">Offer / Spin-Wheel Coupon Code</div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-bold text-navy-900">Offer / Spin-Wheel Coupon Code</div>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('gso-open-spin'))}
+          className="text-[11px] font-bold text-gold-700 hover:underline"
+        >
+          Spin &amp; Win →
+        </button>
+      </div>
       <div className="mt-2 flex gap-2">
         <input
           type="text"
           value={inputCode}
           onChange={(e) => setInputCode(e.target.value.toUpperCase())}
           placeholder="e.g. SAVE100, FREEWRAP"
-          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase text-navy-900"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs uppercase text-navy-900"
         />
         <button
           type="button"

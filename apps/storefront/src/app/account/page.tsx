@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BrandLogo, StatusBadge } from '@gso/ui';
+import { WebAccountAddons } from '../../components/WebAccountAddons';
 import { customerApiFetch } from '../../lib/api';
 import { useCustomerAuthStore } from '../../stores/customer-auth-store';
 
@@ -170,6 +171,14 @@ export default function CustomerAccountPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <StatusBadge label={o.status} tone="brand" />
+                        <a
+                          href={`${API_BASE}/storefront/track/${encodeURIComponent(o.orderNumber)}/invoice.pdf${user?.phone ? `?phone=${encodeURIComponent(user.phone.replace(/\D/g, '').slice(-10))}` : ''}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-semibold text-gold-700 hover:underline"
+                        >
+                          Bill PDF
+                        </a>
                         <Link
                           href={`/track?order=${encodeURIComponent(o.orderNumber)}`}
                           className="text-xs font-semibold text-navy-900 hover:text-gold-600 hover:underline"
@@ -308,6 +317,8 @@ export default function CustomerAccountPage() {
               )}
             </div>
           </section>
+
+          <WebAccountAddons />
         </div>
       ) : (
         <div className="mt-8 rounded-2xl bg-white p-6 text-sm text-slate-600 shadow-sm ring-1 ring-slate-200">

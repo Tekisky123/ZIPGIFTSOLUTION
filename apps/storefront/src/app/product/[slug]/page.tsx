@@ -11,6 +11,29 @@ import { useCustomerAuthStore } from '../../../stores/customer-auth-store';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
+interface ProductReviewRow {
+  id: string;
+  rating: number;
+  title?: string | null;
+  comment: string;
+  isVerifiedPurchase: boolean;
+  authorName: string;
+  createdAt: string;
+}
+
+interface RecommendedProduct {
+  id: string;
+  name: string;
+  slug: string;
+  images: Array<{ url: string }>;
+  variants: Array<{
+    id: string;
+    sellingPrice: string;
+    discountPrice: string | null;
+    mrp: string;
+  }>;
+}
+
 interface ProductDetail {
   id: string;
   name: string;
@@ -29,6 +52,13 @@ interface ProductDetail {
   }>;
 }
 
+const GIFT_NOTE_TEMPLATES = [
+  { label: 'Birthday', text: 'Wishing you a joyful birthday filled with smiles & unforgettable surprises!' },
+  { label: 'Anniversary', text: 'Happy Anniversary! Here is to many more years of love, laughter & memories together.' },
+  { label: 'Romantic', text: 'A little keepsake to remind you how special you are to me every single day.' },
+  { label: 'Thank You', text: 'Thank you from the heart for everything — hope this brings a bright smile!' },
+] as const;
+
 export default function ProductDetailPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
@@ -36,6 +66,10 @@ export default function ProductDetailPage() {
   const accessToken = useCustomerAuthStore((s) => s.accessToken);
 
   const [product, setProduct] = useState<ProductDetail | null>(null);
+  const [recommendations, setRecommendations] = useState<RecommendedProduct[]>([]);
+  const [reviews, setReviews] = useState<ProductReviewRow[]>([]);
+  const [reviewSummary, setReviewSummary] = useState({ averageRating: 0, reviewCount: 0 });
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [giftMessage, setGiftMessage] = useState('');
@@ -45,18 +79,40 @@ export default function ProductDetailPage() {
   const [inWishlist, setInWishlist] = useState(false);
   const [savingWishlist, setSavingWishlist] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [addedToCart, setAddedToCart] = useState(false);
+
+  const [showReviewBox, setShowReviewBox] = useState(false);
+  const [revRating, setRevRating] = useState(5);
+  const [revTitle, setRevTitle] = useState('');
+  const [revComment, setRevComment] = useState('');
+  const [revSubmitting, setRevSubmitting] = useState(false);
+  const [revError, setRevError] = useState<string | null>(null);
 
   useEffect(() => {
+    setActiveImageIndex(0);
     fetch(`${API_BASE}/storefront/products/${params.slug}`)
       .then((r) => r.json())
-      .then((j: { success: boolean; data?: { product: ProductDetail } }) => {
-        if (j.success && j.data) {
-          setProduct(j.data.product);
-          if (j.data.product.variants[0]) {
-            setSelectedVariantId(j.data.product.variants[0].id);
+      .then(
+        (j: {
+          success: boolean;
+          data?: {
+            product: ProductDetail;
+            recommendations?: RecommendedProduct[];
+            reviews?: ProductReviewRow[];
+            reviewSummary?: { averageRating: number; reviewCount: number };
+          };
+        }) => {
+          if (j.success && j.data) {
+            setProduct(j.data.product);
+            setRecommendations(j.data.recommendations ?? []);
+            setReviews(j.data.reviews ?? []);
+            if (j.data.reviewSummary) setReviewSummary(j.data.reviewSummary);
+            if (j.data.product.variants[0]) {
+              setSelectedVariantId(j.data.product.variants[0].id);
+            }
           }
-        }
-      })
+        },
+      )
       .catch(() => undefined);
   }, [params.slug]);
 
@@ -84,7 +140,53 @@ export default function ProductDetailPage() {
       customPhotoUrl: customPhotoUrl.trim() || undefined,
       giftWrapRequired,
     });
-    router.push('/cart');
+    setAddedToCart(true);
+    setFeedback(`Added ${quantity} × ${product.name} to your cart.`);
+    setTimeout(() => setAddedToCart(false), 2500);
+  }
+
+  async function handleSubmitReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!product) return;
+    setRevError(null);
+    if (!accessToken) {
+      router.push(`/login?next=${encodeURIComponent(`/product/${params.slug}`)}`);
+      return;
+    }
+    if (revComment.trim().length < 3) {
+      setRevError('Please write at least a short review.');
+      return;
+    }
+    setRevSubmitting(true);
+    try {
+      const res = await customerApiFetch('/storefront/reviews', {
+        method: 'POST',
+        body: JSON.stringify({
+          productId: product.id,
+          rating: revRating,
+          title: revTitle.trim() || undefined,
+          comment: revComment.trim(),
+        }),
+      });
+      if (!res.success) {
+        setRevError(res.error?.message ?? 'Could not submit review.');
+        return;
+      }
+      setShowReviewBox(false);
+      setRevTitle('');
+      setRevComment('');
+      const refreshed = await fetch(`${API_BASE}/storefront/products/${params.slug}`).then((r) =>
+        r.json(),
+      );
+      if (refreshed.success && refreshed.data) {
+        setReviews(refreshed.data.reviews ?? []);
+        if (refreshed.data.reviewSummary) setReviewSummary(refreshed.data.reviewSummary);
+      }
+    } catch {
+      setRevError('Unable to reach reviews service.');
+    } finally {
+      setRevSubmitting(false);
+    }
   }
 
   async function handleWishlist() {
@@ -144,18 +246,47 @@ export default function ProductDetailPage() {
         </div>
 
         <div className="grid gap-8 md:grid-cols-2">
-        <div className="flex h-80 items-center justify-center rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-          {product.images[0]?.url ? (
-            <img src={product.images[0].url} alt={product.name} className="h-full w-full rounded-xl object-cover" />
-          ) : (
-            <span className="text-sm text-slate-400">Product Image</span>
-          )}
+        <div className="space-y-3">
+          <div className="flex h-80 items-center justify-center rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+            {product.images[activeImageIndex]?.url || product.images[0]?.url ? (
+              <img
+                src={product.images[activeImageIndex]?.url ?? product.images[0]!.url}
+                alt={product.name}
+                className="h-full w-full rounded-xl object-cover"
+              />
+            ) : (
+              <span className="text-sm text-slate-400">Product Image</span>
+            )}
+          </div>
+          {product.images.length > 1 ? (
+            <div className="flex flex-wrap gap-2">
+              {product.images.map((img, idx) => (
+                <button
+                  key={`${img.url}-${idx}`}
+                  type="button"
+                  onClick={() => setActiveImageIndex(idx)}
+                  className={`h-14 w-14 overflow-hidden rounded-lg border transition ${
+                    activeImageIndex === idx
+                      ? 'border-gold-500 ring-2 ring-gold-400'
+                      : 'border-slate-200 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <img src={img.url} alt={`${product.name} ${idx + 1}`} className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold text-slate-900">{product.name}</h1>
             {product.isCustomizable ? <StatusBadge label="Personalised" tone="brand" /> : null}
+            {reviewSummary.reviewCount > 0 ? (
+              <span className="rounded-full bg-gold-100 px-2.5 py-0.5 text-xs font-bold text-navy-900">
+                ★ {reviewSummary.averageRating} ({reviewSummary.reviewCount})
+              </span>
+            ) : null}
           </div>
           <p className="text-sm text-slate-600">{product.description}</p>
           <div className="flex items-baseline gap-3">
@@ -192,6 +323,19 @@ export default function ProductDetailPage() {
             <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">
               Gift Personalisation &amp; Wrapping
             </h2>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500">Quick Note Ideas:</span>
+              {GIFT_NOTE_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.label}
+                  type="button"
+                  onClick={() => setGiftMessage(tpl.text)}
+                  className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-navy-900 hover:border-gold-500 hover:bg-gold-50"
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
             <textarea
               rows={2}
               placeholder="Personalised gift message card (Optional)"
@@ -244,9 +388,17 @@ export default function ProductDetailPage() {
               type="button"
               disabled={variant.availableQty <= 0}
               onClick={handleAddToCart}
-              className="flex-1 rounded-xl bg-navy-900 px-6 py-3 text-sm font-bold text-gold-400 ring-1 ring-gold-500/50 hover:bg-navy-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 disabled:ring-0"
+              className={`flex-1 rounded-xl px-6 py-3 text-sm font-bold transition disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 disabled:ring-0 ${
+                addedToCart
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-navy-900 text-gold-400 ring-1 ring-gold-500/50 hover:bg-navy-800'
+              }`}
             >
-              {variant.availableQty > 0 ? 'Add to Cart' : 'Out of Stock'}
+              {variant.availableQty > 0
+                ? addedToCart
+                  ? 'Added to Cart ✓'
+                  : 'Add to Cart'
+                : 'Out of Stock'}
             </button>
             <button
               type="button"
@@ -262,17 +414,160 @@ export default function ProductDetailPage() {
             </button>
           </div>
           {feedback ? (
-            <p className="text-xs font-semibold text-gold-700">
-              {feedback}{' '}
-              {inWishlist ? (
-                <Link href="/wishlist" className="text-navy-900 underline">
-                  View Wishlist →
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold-400/50 bg-gold-50/70 px-3.5 py-2 text-xs font-semibold text-navy-900">
+              <span>{feedback}</span>
+              <div className="flex items-center gap-3">
+                {inWishlist ? (
+                  <Link href="/wishlist" className="text-navy-900 underline">
+                    View Wishlist →
+                  </Link>
+                ) : null}
+                <Link
+                  href="/cart"
+                  className="rounded-lg bg-navy-900 px-3 py-1 text-[11px] font-bold text-gold-400 hover:bg-navy-800"
+                >
+                  View Cart →
                 </Link>
-              ) : null}
-            </p>
+              </div>
+            </div>
           ) : null}
         </div>
       </div>
+
+      {/* Customer Reviews Section */}
+      <section className="mt-10 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-navy-900">
+              Customer Reviews{' '}
+              {reviewSummary.reviewCount > 0
+                ? `· ★ ${reviewSummary.averageRating}/5 (${reviewSummary.reviewCount})`
+                : ''}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {reviewSummary.reviewCount === 0
+                ? 'Be the first to share your gifting experience.'
+                : 'Verified shopper feedback'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!accessToken) {
+                router.push(`/login?next=${encodeURIComponent(`/product/${params.slug}`)}`);
+                return;
+              }
+              setShowReviewBox((v) => !v);
+            }}
+            className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-bold text-gold-400 hover:bg-navy-800"
+          >
+            {showReviewBox ? 'Close Form' : 'Write a Review'}
+          </button>
+        </div>
+
+        {showReviewBox ? (
+          <form onSubmit={handleSubmitReview} className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex items-center gap-1.5">
+              <span className="mr-1 text-xs font-semibold text-slate-700">Your Rating:</span>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setRevRating(star)}
+                  className={`text-xl leading-none ${
+                    star <= revRating ? 'text-gold-500' : 'text-slate-300'
+                  }`}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              placeholder="Headline (Optional)"
+              value={revTitle}
+              onChange={(e) => setRevTitle(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+            <textarea
+              rows={3}
+              required
+              placeholder="Write about gift quality, wrapping & delivery..."
+              value={revComment}
+              onChange={(e) => setRevComment(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+            {revError ? <p className="text-xs font-semibold text-rose-700">{revError}</p> : null}
+            <button
+              type="submit"
+              disabled={revSubmitting}
+              className="rounded-lg bg-gold-500 px-4 py-2 text-xs font-extrabold text-navy-950 hover:bg-gold-400 disabled:opacity-60"
+            >
+              {revSubmitting ? 'Posting...' : 'Post Review'}
+            </button>
+          </form>
+        ) : null}
+
+        {reviews.length > 0 ? (
+          <div className="mt-4 divide-y divide-slate-100">
+            {reviews.map((r) => (
+              <div key={r.id} className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-navy-900">{r.authorName}</span>
+                    {r.isVerifiedPurchase ? (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        Verified Purchase ✓
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="text-xs font-extrabold text-gold-600">★ {r.rating}/5</span>
+                </div>
+                {r.title ? <div className="mt-1 text-xs font-bold text-navy-900">{r.title}</div> : null}
+                <p className="mt-1 text-xs text-slate-600">{r.comment}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      {/* Similar Gifts Recommendations */}
+      {recommendations.length > 0 ? (
+        <section className="mt-8">
+          <h2 className="text-lg font-bold text-navy-900">Similar Gifts You May Like</h2>
+          <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
+            {recommendations.map((rec) => {
+              const rv = rec.variants?.[0];
+              if (!rv) return null;
+              return (
+                <Link
+                  key={rec.id}
+                  href={`/product/${rec.slug}`}
+                  className="group rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-navy-100 transition hover:ring-gold-500"
+                >
+                  <div className="flex h-36 items-center justify-center overflow-hidden rounded-xl bg-navy-50">
+                    {rec.images?.[0]?.url ? (
+                      <img
+                        src={rec.images[0].url}
+                        alt={rec.name}
+                        className="h-full w-full object-cover transition group-hover:scale-105"
+                      />
+                    ) : (
+                      <span className="text-xs text-slate-400">Gift Image</span>
+                    )}
+                  </div>
+                  <div className="mt-2.5 line-clamp-2 text-xs font-bold text-navy-900 group-hover:text-gold-600">
+                    {rec.name}
+                  </div>
+                  <div className="mt-1 text-sm font-extrabold text-navy-900">
+                    ₹{rv.discountPrice ?? rv.sellingPrice}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
     </main>
     </>
   );

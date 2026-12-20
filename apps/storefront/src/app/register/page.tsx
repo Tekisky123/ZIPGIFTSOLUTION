@@ -3,8 +3,13 @@
 import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { INDIAN_STATES } from '@gso/shared';
 import { BrandLogo } from '@gso/ui';
 import { registerCustomerSchema } from '@gso/validations';
+import {
+  WebAddressLocationPicker,
+  WebAddressTypeChips,
+} from '../../components/WebAddressLocationPicker';
 import { type CustomerUser, useCustomerAuthStore } from '../../stores/customer-auth-store';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
@@ -43,16 +48,38 @@ function CustomerRegisterForm() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [includeAddress, setIncludeAddress] = useState(false);
+  const [addressLabel, setAddressLabel] = useState('Home');
+  const [addressLine1, setAddressLine1] = useState('');
+  const [addressLine2, setAddressLine2] = useState('');
+  const [city, setCity] = useState('Nanded');
+  const [pincode, setPincode] = useState('431601');
+  const [stateCode, setStateCode] = useState('27');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RegisterField, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   function buildPayload() {
+    const stateObj = INDIAN_STATES.find((s) => s.code === stateCode);
+    const hasAddress = includeAddress && addressLine1.trim().length >= 3;
     return {
       fullName: fullName.trim(),
       email: email.trim(),
       phone: phone.replace(/\s+/g, '').trim(),
       password,
+      ...(hasAddress
+        ? {
+            address: {
+              label: addressLabel || 'Home',
+              line1: addressLine1.trim(),
+              line2: addressLine2.trim() || undefined,
+              city: city.trim() || 'Nanded',
+              state: stateObj?.name ?? 'Maharashtra',
+              stateCode,
+              pincode: pincode.trim() || '431601',
+            },
+          }
+        : {}),
     };
   }
 
@@ -212,6 +239,78 @@ function CustomerRegisterForm() {
               <p className="mt-1 text-xs font-medium text-rose-600">{fieldErrors.password}</p>
             ) : null}
           </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <button
+              type="button"
+              onClick={() => setIncludeAddress((v) => !v)}
+              className="flex w-full items-center justify-between text-xs font-bold text-navy-900"
+            >
+              <span>Save Default Delivery Address (Optional)</span>
+              <span className="text-gold-700">{includeAddress ? 'Hide ▴' : '+ Add ▾'}</span>
+            </button>
+            {includeAddress ? (
+              <div className="mt-3 space-y-2.5">
+                <WebAddressTypeChips value={addressLabel} onChange={setAddressLabel} />
+                <WebAddressLocationPicker
+                  currentLine1={addressLine1}
+                  currentLine2={addressLine2}
+                  currentCity={city}
+                  currentPincode={pincode}
+                  onApplyAddress={(resolved) => {
+                    if (resolved.line1) setAddressLine1(resolved.line1);
+                    if (resolved.line2) setAddressLine2(resolved.line2);
+                    if (resolved.city) setCity(resolved.city);
+                    if (resolved.pincode) setPincode(resolved.pincode);
+                    if (resolved.stateCode) setStateCode(resolved.stateCode);
+                  }}
+                />
+                <input
+                  type="text"
+                  placeholder="House / Flat / Shop / Building No. *"
+                  value={addressLine1}
+                  onChange={(e) => setAddressLine1(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Street, Colony & Nearby Landmark (Optional)"
+                  value={addressLine2}
+                  onChange={(e) => setAddressLine2(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="City *"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="Pincode *"
+                    value={pincode}
+                    onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+                <select
+                  value={stateCode}
+                  onChange={(e) => setStateCode(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                >
+                  {INDIAN_STATES.map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+
           <button
             type="submit"
             disabled={loading}

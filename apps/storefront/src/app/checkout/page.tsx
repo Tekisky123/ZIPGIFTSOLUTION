@@ -1,11 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { INDIAN_STATES } from '@gso/shared';
 import { BrandLogo } from '@gso/ui';
 import { onlineCheckoutSchema } from '@gso/validations';
 import { CouponApplyBox } from '../../components/CouponApplyBox';
+import {
+  WebAddressLocationPicker,
+  WebAddressTypeChips,
+} from '../../components/WebAddressLocationPicker';
+import {
+  WebOrderBillCard,
+  type WebBillOrderSummary,
+} from '../../components/WebOrderBillCard';
 import { customerApiFetch } from '../../lib/api';
 import { useCartStore } from '../../stores/cart-store';
 import { useCustomerAuthStore } from '../../stores/customer-auth-store';
@@ -53,31 +61,61 @@ interface VariantStockInfo {
   isAvailable: boolean;
 }
 
+interface SavedAddress {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  line1: string;
+  line2?: string | null;
+  city: string;
+  state: string;
+  stateCode: string;
+  pincode: string;
+  isDefault: boolean;
+}
+
 interface ConfirmedOrderSummary {
   orderNumber: string;
   status: string;
   grandTotal: string | number;
   trackingUrl: string;
   phone: string;
+  paymentMode: 'ONLINE' | 'COD';
+  upiUri?: string;
   notifications: Array<{ channel: string; status: string; messageText?: string | null }>;
+  billOrder: WebBillOrderSummary;
 }
 
 export default function CheckoutPage() {
-  const { items, orderNotes, preferredScheduledDate, appliedCouponCode, removeItem, clearCart } =
-    useCartStore();
+  const {
+    items,
+    orderNotes,
+    preferredScheduledDate,
+    appliedCouponCode,
+    setOrderNotes,
+    removeItem,
+    clearCart,
+  } = useCartStore();
   const { accessToken, user } = useCustomerAuthStore();
   const [couponDiscount, setCouponDiscount] = useState(0);
+  const [validCouponCode, setValidCouponCode] = useState<string | null>(null);
 
+  const [addressLabel, setAddressLabel] = useState('Home');
   const [recipientName, setRecipientName] = useState(user?.fullName ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [guestEmail, setGuestEmail] = useState(user?.email ?? '');
   const [line1, setLine1] = useState('');
+  const [line2, setLine2] = useState('');
+  const [pinnedCoords, setPinnedCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [city, setCity] = useState('Nanded');
   const [stateCode, setStateCode] = useState('27');
   const [pincode, setPincode] = useState('431601');
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>('new');
   const [paymentMode, setPaymentMode] = useState<'ONLINE' | 'COD'>('ONLINE');
   const [scheduledDeliveryDate, setScheduledDeliveryDate] = useState(preferredScheduledDate ?? '');
-  const [notes, setNotes] = useState(orderNotes ?? '');
+  const [notes, setNotes] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<ConfirmedOrderSummary | null>(null);
   const [stockMap, setStockMap] = useState<Record<string, VariantStockInfo>>({});
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CheckoutField, string>>>({});
@@ -109,37 +147,77 @@ export default function CheckoutPage() {
     return stock ? stock.availableQty < i.quantity : false;
   });
 
+  const applySavedAddress = useCallback((addr: Partial<SavedAddress>) => {
+    if (addr.label) setAddressLabel(addr.label);
+    if (addr.recipientName) setRecipientName(addr.recipientName);
+    if (addr.phone) setPhone(addr.phone.replace(/^\+91/, ''));
+    if (addr.line1) setLine1(addr.line1);
+    setLine2(addr.line2 ?? '');
+    if (addr.city) setCity(addr.city);
+    if (addr.stateCode) setStateCode(addr.stateCode);
+    if (addr.pincode) setPincode(addr.pincode);
+  }, []);
+
   useEffect(() => {
     if (user) {
       setRecipientName((prev) => prev || user.fullName || '');
       setPhone((prev) => prev || user.phone || '');
       setGuestEmail((prev) => prev || user.email || '');
+    } else {
+      setSavedAddresses([]);
+      setSelectedAddressId('new');
     }
   }, [user]);
 
   useEffect(() => {
-    if (orderNotes && !notes) setNotes(orderNotes);
+    let active = true;
+    if (!user || !accessToken) return;
+    customerApiFetch<SavedAddress[]>('/storefront/addresses')
+      .then((res) => {
+        if (!active || !res.success || !Array.isArray(res.data) || res.data.length === 0) return;
+        setSavedAddresses(res.data);
+        const preferred = res.data.find((a) => a.isDefault) ?? res.data[0]!;
+        setSelectedAddressId(preferred.id);
+        applySavedAddress(preferred);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user, accessToken, applySavedAddress]);
+
+  useEffect(() => {
     if (preferredScheduledDate && !scheduledDeliveryDate) {
       setScheduledDeliveryDate(preferredScheduledDate);
     }
-  }, [orderNotes, preferredScheduledDate]);
+  }, [preferredScheduledDate]);
 
   function buildCheckoutPayload(idempotencyKey: string) {
     const stateObj = INDIAN_STATES.find((s) => s.code === stateCode);
     const normalizedPhone = phone.replace(/\s+/g, '').trim();
+    const combinedNotes = [
+      notes.trim(),
+      orderNotes.trim(),
+      pinnedCoords
+        ? `Map Pin: https://maps.google.com/?q=${pinnedCoords.lat.toFixed(5)},${pinnedCoords.lon.toFixed(5)}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
     return {
       idempotencyKey,
       guestEmail: guestEmail.trim() || undefined,
       guestPhone: normalizedPhone,
       paymentMode,
-      couponCode: appliedCouponCode || undefined,
+      couponCode: validCouponCode || undefined,
       scheduledDeliveryDate: scheduledDeliveryDate || undefined,
-      notes: notes.trim().slice(0, 300) || undefined,
+      notes: combinedNotes.slice(0, 300) || undefined,
       shippingAddress: {
-        label: 'Delivery',
+        label: addressLabel || 'Home',
         recipientName: recipientName.trim(),
         phone: normalizedPhone,
         line1: line1.trim(),
+        line2: line2.trim() || undefined,
         city: city.trim(),
         state: stateObj?.name ?? 'Maharashtra',
         stateCode,
@@ -206,13 +284,16 @@ export default function CheckoutPage() {
     setFieldErrors({});
     setSubmitting(true);
     try {
-      const json = await customerApiFetch<{
-        orderNumber: string;
-        status: string;
-        grandTotal: string | number;
-        trackingUrl?: string;
-        notifications?: Array<{ channel: string; status: string; messageText?: string | null }>;
-      }>('/storefront/checkout', {
+      const json = await customerApiFetch<
+        WebBillOrderSummary & {
+          id?: string;
+          orderNumber: string;
+          status: string;
+          grandTotal: string | number;
+          trackingUrl?: string;
+          notifications?: Array<{ channel: string; status: string; messageText?: string | null }>;
+        }
+      >('/storefront/checkout', {
         method: 'POST',
         body: JSON.stringify(parsed.data),
       });
@@ -237,6 +318,17 @@ export default function CheckoutPage() {
         return;
       }
 
+      let upiUri: string | undefined;
+      if (paymentMode === 'ONLINE' && json.data.id) {
+        const payRes = await customerApiFetch<{ upiUri?: string }>('/payments/initiate', {
+          method: 'POST',
+          body: JSON.stringify({ orderId: json.data.id, gateway: 'UPI_DIRECT' }),
+        });
+        if (payRes.success && payRes.data?.upiUri) {
+          upiUri = payRes.data.upiUri;
+        }
+      }
+
       clearCart();
       setConfirmedOrder({
         orderNumber: json.data.orderNumber,
@@ -246,7 +338,18 @@ export default function CheckoutPage() {
           json.data.trackingUrl ??
           `${window.location.origin}/track?order=${encodeURIComponent(json.data.orderNumber)}`,
         phone: parsed.data.guestPhone ?? parsed.data.shippingAddress.phone,
+        paymentMode,
+        upiUri,
         notifications: json.data.notifications ?? [],
+        billOrder: {
+          ...json.data,
+          orderNumber: json.data.orderNumber,
+          status: json.data.status,
+          paymentMode,
+          grandTotal: json.data.grandTotal,
+          guestPhone: parsed.data.guestPhone ?? parsed.data.shippingAddress.phone,
+          shippingAddress: json.data.shippingAddress ?? parsed.data.shippingAddress,
+        },
       });
     } catch {
       setError('Unable to reach checkout service. Please try again.');
@@ -306,6 +409,14 @@ export default function CheckoutPage() {
           </div>
 
           <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {confirmedOrder.upiUri ? (
+              <a
+                href={confirmedOrder.upiUri}
+                className="rounded-xl bg-gold-500 px-5 py-2.5 text-sm font-extrabold text-navy-950 hover:bg-gold-400"
+              >
+                Pay ₹{confirmedOrder.grandTotal} via UPI App →
+              </a>
+            ) : null}
             <Link
               href={`/track?order=${encodeURIComponent(confirmedOrder.orderNumber)}`}
               className="rounded-xl bg-navy-900 px-5 py-2.5 text-sm font-bold text-gold-400 ring-1 ring-gold-500/50 hover:bg-navy-800"
@@ -328,6 +439,12 @@ export default function CheckoutPage() {
             >
               My Account &amp; Orders
             </Link>
+          </div>
+          <div className="mt-6">
+            <WebOrderBillCard
+              order={confirmedOrder.billOrder}
+              lookupPhone={confirmedOrder.phone}
+            />
           </div>
           <div className="mt-5 flex flex-wrap justify-center gap-4 border-t border-slate-100 pt-4 text-xs text-slate-600">
             <Link href="/shipping-delivery" className="hover:text-navy-900 hover:underline">
@@ -376,6 +493,59 @@ export default function CheckoutPage() {
         <form onSubmit={handleCheckout} noValidate className="mt-6 grid gap-6 md:grid-cols-2">
           <div className="space-y-3 rounded-2xl bg-white p-6 ring-1 ring-slate-200">
             <h2 className="text-base font-bold text-slate-900">Delivery Details</h2>
+            {savedAddresses.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {savedAddresses.map((addr) => {
+                  const active = selectedAddressId === addr.id;
+                  return (
+                    <button
+                      key={addr.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedAddressId(addr.id);
+                        applySavedAddress(addr);
+                      }}
+                      className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
+                        active
+                          ? 'border-gold-500 bg-gold-50 ring-1 ring-gold-500'
+                          : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="font-bold text-navy-900">
+                        {addr.label} {addr.isDefault ? '· Default' : ''}
+                      </div>
+                      <div className="max-w-[180px] truncate text-[11px] text-slate-600">
+                        {addr.line1}
+                        {addr.line2 ? `, ${addr.line2}` : ''}, {addr.city}
+                      </div>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAddressId('new');
+                    setLine1('');
+                    setLine2('');
+                    setPinnedCoords(null);
+                  }}
+                  className={`rounded-xl border px-3 py-2 text-left text-xs transition ${
+                    selectedAddressId === 'new'
+                      ? 'border-gold-500 bg-gold-50 ring-1 ring-gold-500'
+                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="font-bold text-navy-900">+ New Address</div>
+                  <div className="text-[11px] text-slate-600">Different location</div>
+                </button>
+              </div>
+            ) : null}
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Save Address As
+              </label>
+              <WebAddressTypeChips value={addressLabel} onChange={setAddressLabel} />
+            </div>
             {error ? (
               <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
                 {error}
@@ -455,14 +625,40 @@ export default function CheckoutPage() {
                 <p className="mt-1 text-xs font-medium text-rose-600">{fieldErrors.guestEmail}</p>
               ) : null}
             </div>
+            <WebAddressLocationPicker
+              currentLine1={line1}
+              currentLine2={line2}
+              currentCity={city}
+              currentPincode={pincode}
+              onApplyAddress={(resolved) => {
+                if (resolved.line1) {
+                  setLine1(resolved.line1);
+                  clearFieldError('line1');
+                }
+                if (resolved.line2) setLine2(resolved.line2);
+                if (resolved.city) {
+                  setCity(resolved.city);
+                  clearFieldError('city');
+                }
+                if (resolved.pincode) {
+                  setPincode(resolved.pincode);
+                  clearFieldError('pincode');
+                }
+                if (resolved.stateCode) setStateCode(resolved.stateCode);
+                if (resolved.lat !== undefined && resolved.lon !== undefined) {
+                  setPinnedCoords({ lat: resolved.lat, lon: resolved.lon });
+                }
+                setSelectedAddressId('new');
+              }}
+            />
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Address Line 1 *
+                House / Flat / Shop / Building No. *
               </label>
               <input
                 type="text"
                 required
-                placeholder="House / Street / Area"
+                placeholder="e.g. Flat 204, Sai Residency"
                 value={line1}
                 onChange={(e) => {
                   setLine1(e.target.value);
@@ -477,6 +673,18 @@ export default function CheckoutPage() {
               {fieldErrors.line1 ? (
                 <p className="mt-1 text-xs font-medium text-rose-600">{fieldErrors.line1}</p>
               ) : null}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Street, Colony &amp; Nearby Landmark (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Near Hanuman Mandir, Vazirabad"
+                value={line2}
+                onChange={(e) => setLine2(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -526,17 +734,20 @@ export default function CheckoutPage() {
                 ) : null}
               </div>
             </div>
-            <select
-              value={stateCode}
-              onChange={(e) => setStateCode(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              {INDIAN_STATES.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.name} (GST Code {s.code})
-                </option>
-              ))}
-            </select>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">State *</label>
+              <select
+                value={stateCode}
+                onChange={(e) => setStateCode(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                {INDIAN_STATES.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="block text-xs font-medium text-slate-600">
                 Scheduled Delivery Date (Optional)
@@ -550,15 +761,59 @@ export default function CheckoutPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600">
-                Custom Hamper / Decoration Setup Notes (Optional)
+                Delivery Instructions (Optional)
               </label>
+              {orderNotes.trim() ? (
+                <div className="mt-1.5 flex items-start justify-between gap-2 rounded-lg border border-gold-400/60 bg-gold-50 px-3 py-2 text-[11px] text-navy-900">
+                  <span>
+                    <strong>Attached Studio Note:</strong> {orderNotes.trim()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOrderNotes('')}
+                    aria-label="Remove attached studio note"
+                    className="shrink-0 font-bold text-slate-500 hover:text-rose-600"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ) : null}
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {[
+                  'Call before arriving',
+                  'Surprise gift (call me first)',
+                  'Leave at security / gate',
+                  'Evening delivery (5–8 PM)',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      setNotes((prev) =>
+                        prev.includes(preset)
+                          ? prev
+                          : prev.trim()
+                            ? `${prev.trim()}, ${preset}`
+                            : preset,
+                      )
+                    }
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                      notes.includes(preset)
+                        ? 'border-gold-500 bg-navy-900 text-gold-400'
+                        : 'border-slate-200 bg-slate-50 text-navy-900 hover:bg-gold-50'
+                    }`}
+                  >
+                    + {preset}
+                  </button>
+                ))}
+              </div>
               <textarea
                 rows={2}
                 maxLength={300}
-                placeholder="e.g. Resin art name engraving, event setup time (3-4 hrs before party)..."
+                placeholder="e.g. Gate code, floor, resin engraving, or event setup time..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
           </div>
@@ -615,18 +870,46 @@ export default function CheckoutPage() {
               </div>
             ) : null}
 
-            <CouponApplyBox
-              itemsSubtotal={items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0)}
-              giftWrapTotal={items.reduce((sum, i) => sum + (i.giftWrapRequired ? 49 * i.quantity : 0), 0)}
-              onDiscountChange={setCouponDiscount}
-            />
-
-            {couponDiscount > 0 ? (
-              <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
-                <span>Coupon Discount Applied</span>
-                <span>-₹{couponDiscount}</span>
-              </div>
-            ) : null}
+            {(() => {
+              const itemsSub = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+              const wrapSub = items.reduce(
+                (sum, i) => sum + (i.giftWrapRequired ? 49 * i.quantity : 0),
+                0,
+              );
+              const linesSub = itemsSub + wrapSub;
+              const shipFee = items.length === 0 || linesSub >= 999 ? 0 : 79;
+              const payable = Math.max(0, Number((linesSub + shipFee - couponDiscount).toFixed(2)));
+              return (
+                <>
+                  <CouponApplyBox
+                    itemsSubtotal={itemsSub}
+                    giftWrapTotal={wrapSub}
+                    onDiscountChange={setCouponDiscount}
+                    onValidCouponChange={setValidCouponCode}
+                  />
+                  {couponDiscount > 0 && validCouponCode ? (
+                    <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                      <span>Offer {validCouponCode} Auto-Applied</span>
+                      <span>-₹{couponDiscount}</span>
+                    </div>
+                  ) : null}
+                  {items.length > 0 ? (
+                    <div className="space-y-1 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Delivery ({linesSub >= 999 ? 'Free above ₹999' : 'Standard'})</span>
+                        <span className="font-semibold text-navy-900">
+                          {shipFee === 0 ? 'FREE' : `₹${shipFee}`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm font-extrabold text-navy-900">
+                        <span>Total Payable</span>
+                        <span>₹{payable}</span>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              );
+            })()}
 
             <h2 className="border-t border-slate-100 pt-3 text-base font-bold text-slate-900">
               Payment Method
