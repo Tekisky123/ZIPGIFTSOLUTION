@@ -16,6 +16,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { AddressLocationPicker, AddressTypeChips } from '../components/AddressLocationPicker';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import type { RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
@@ -545,6 +546,7 @@ interface AddressRow {
   recipientName: string;
   phone: string;
   line1: string;
+  line2?: string | null;
   city: string;
   state: string;
   stateCode: string;
@@ -563,6 +565,7 @@ export function SavedAddressesScreen({
   const [recipientName, setRecipientName] = useState(user?.fullName ?? '');
   const [phone, setPhone] = useState(user?.phone?.replace(/^\+91/, '') ?? '');
   const [line1, setLine1] = useState('');
+  const [line2, setLine2] = useState('');
   const [city, setCity] = useState('Nanded');
   const [stateCode, setStateCode] = useState('27');
   const [pincode, setPincode] = useState('431601');
@@ -610,6 +613,7 @@ export function SavedAddressesScreen({
           recipientName: recipientName.trim(),
           phone: cleanPhone,
           line1: line1.trim(),
+          line2: line2.trim() || undefined,
           city: city.trim(),
           state: selectedState.name,
           stateCode: selectedState.code,
@@ -622,6 +626,7 @@ export function SavedAddressesScreen({
         return;
       }
       setLine1('');
+      setLine2('');
       setShowAdd(false);
       await loadAddresses();
     } finally {
@@ -666,8 +671,8 @@ export function SavedAddressesScreen({
           <View style={styles.card}>
             <Text style={styles.cardTitle}>New Delivery Address</Text>
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Label (Home / Office / Gift)</Text>
-              <TextInput value={label} onChangeText={setLabel} style={styles.input} />
+              <Text style={styles.fieldLabel}>Address Type</Text>
+              <AddressTypeChips value={label} onChange={setLabel} />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Recipient Name *</Text>
@@ -683,9 +688,36 @@ export function SavedAddressesScreen({
                 style={styles.input}
               />
             </View>
+            <AddressLocationPicker
+              currentLine1={line1}
+              currentLine2={line2}
+              currentCity={city}
+              currentPincode={pincode}
+              onApplyAddress={(resolved) => {
+                if (resolved.line1) setLine1(resolved.line1);
+                if (resolved.line2) setLine2(resolved.line2);
+                if (resolved.city) setCity(resolved.city);
+                if (resolved.pincode) setPincode(resolved.pincode);
+                if (resolved.stateCode) setStateCode(resolved.stateCode);
+              }}
+            />
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>House No, Street, Area *</Text>
-              <TextInput value={line1} onChangeText={setLine1} style={styles.input} />
+              <Text style={styles.fieldLabel}>House / Flat / Shop / Building No. *</Text>
+              <TextInput
+                placeholder="e.g. Flat 204, Sai Residency *"
+                value={line1}
+                onChangeText={setLine1}
+                style={styles.input}
+              />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Street, Colony &amp; Nearby Landmark (Optional)</Text>
+              <TextInput
+                placeholder="e.g. Near Hanuman Mandir, Vazirabad"
+                value={line2}
+                onChangeText={setLine2}
+                style={styles.input}
+              />
             </View>
             <View style={styles.row}>
               <View style={[styles.fieldGroup, { flex: 1 }]}>
@@ -750,7 +782,8 @@ export function SavedAddressesScreen({
                 ) : null}
               </View>
               <Text style={styles.subText}>
-                {addr.line1}, {addr.city}, {addr.state} - {addr.pincode}
+                {addr.line1}
+                {addr.line2 ? `, ${addr.line2}` : ''}, {addr.city}, {addr.state} - {addr.pincode}
               </Text>
               <Text style={styles.subText}>Phone: {addr.phone}</Text>
               <View style={styles.row}>

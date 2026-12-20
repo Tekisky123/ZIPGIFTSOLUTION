@@ -55,6 +55,7 @@ export interface BillOrderSummary {
     recipientName?: string;
     phone?: string;
     line1?: string;
+    line2?: string;
     city?: string;
     state?: string;
     pincode?: string;
@@ -219,6 +220,7 @@ export function OrderBillCard({
             <Text style={styles.metaStrong}>
               {addr.recipientName ? `${addr.recipientName}, ` : ''}
               {addr.line1}
+              {addr.line2 ? `, ${addr.line2}` : ''}
               {addr.city ? `, ${addr.city}` : ''}
               {addr.state ? `, ${addr.state}` : ''}
               {addr.pincode ? ` - ${addr.pincode}` : ''}

@@ -15,6 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatApiError, mobileApiFetch } from '../lib/api';
+import { AddressLocationPicker, AddressTypeChips } from '../components/AddressLocationPicker';
 import { OrderBillCard, type BillOrderSummary } from '../components/OrderBillCard';
 import type { RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
@@ -32,6 +33,7 @@ interface SavedAddress {
   recipientName: string;
   phone: string;
   line1: string;
+  line2?: string | null;
   city: string;
   state: string;
   stateCode: string;
@@ -60,9 +62,12 @@ export function CheckoutScreen({ navigation }: Props) {
   const setSpinModalOpen = useMobileCartStore((s) => s.setSpinModalOpen);
   const clearCart = useMobileCartStore((s) => s.clear);
 
+  const [addressLabel, setAddressLabel] = useState('Home');
   const [recipientName, setRecipientName] = useState(user?.fullName ?? '');
   const [phone, setPhone] = useState(user?.phone?.replace(/^\+91/, '') ?? '');
   const [line1, setLine1] = useState('');
+  const [line2, setLine2] = useState('');
+  const [pinnedCoords, setPinnedCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [city, setCity] = useState('Nanded');
   const [stateCode, setStateCode] = useState('27');
   const [showStatePicker, setShowStatePicker] = useState(false);
@@ -92,9 +97,11 @@ export function CheckoutScreen({ navigation }: Props) {
   }
 
   const applyAddressToForm = useCallback((addr: Partial<SavedAddress>) => {
+    if (addr.label) setAddressLabel(addr.label);
     if (addr.recipientName) setRecipientName(addr.recipientName);
     if (addr.phone) setPhone(addr.phone.replace(/^\+91/, ''));
     if (addr.line1) setLine1(addr.line1);
+    setLine2(addr.line2 ?? '');
     if (addr.city) setCity(addr.city);
     if (addr.stateCode) setStateCode(addr.stateCode);
     if (addr.pincode) setPincode(addr.pincode);
@@ -105,9 +112,12 @@ export function CheckoutScreen({ navigation }: Props) {
       setRecipientName((prev) => prev || user.fullName);
       setPhone((prev) => prev || user.phone?.replace(/^\+91/, '') || '');
     } else {
+      setAddressLabel('Home');
       setRecipientName('');
       setPhone('');
       setLine1('');
+      setLine2('');
+      setPinnedCoords(null);
       setCity('Nanded');
       setStateCode('27');
       setPincode('431601');
@@ -252,10 +262,11 @@ export function CheckoutScreen({ navigation }: Props) {
             guestEmail: user.email ?? undefined,
             guestPhone: cleanPhone,
             shippingAddress: {
-              label: 'Home',
+              label: addressLabel || 'Home',
               recipientName: recipientName.trim(),
               phone: cleanPhone,
               line1: line1.trim(),
+              line2: line2.trim() || undefined,
               city: city.trim(),
               state: selectedState.name,
               stateCode: selectedState.code,
@@ -264,7 +275,14 @@ export function CheckoutScreen({ navigation }: Props) {
             },
             paymentMode,
             couponCode: appliedCoupon?.code,
-            notes: notes.trim() || undefined,
+            notes: (() => {
+              const baseNote = notes.trim();
+              const mapNote = pinnedCoords
+                ? `Map Pin: https://maps.google.com/?q=${pinnedCoords.lat.toFixed(5)},${pinnedCoords.lon.toFixed(5)}`
+                : '';
+              const combined = [baseNote, mapNote].filter(Boolean).join(' | ');
+              return combined ? combined.slice(0, 300) : undefined;
+            })(),
             items: items.map((i) => ({
               variantId: i.variantId,
               quantity: i.quantity,
@@ -305,9 +323,11 @@ export function CheckoutScreen({ navigation }: Props) {
       void AsyncStorage.setItem(
         LAST_ADDRESS_KEY,
         JSON.stringify({
+          label: addressLabel || 'Home',
           recipientName: recipientName.trim(),
           phone: cleanPhone,
           line1: line1.trim(),
+          line2: line2.trim() || undefined,
           city: city.trim(),
           state: selectedState.name,
           stateCode: selectedState.code,
@@ -340,6 +360,7 @@ export function CheckoutScreen({ navigation }: Props) {
             recipientName: recipientName.trim(),
             phone: cleanPhone,
             line1: line1.trim(),
+            line2: line2.trim() || undefined,
             city: city.trim(),
             state: selectedState.name,
             pincode: pincode.trim(),
@@ -556,7 +577,7 @@ export function CheckoutScreen({ navigation }: Props) {
                       numberOfLines={1}
                       style={[styles.addrChipSub, active && { color: COLORS.navy900 }]}
                     >
-                      {addr.line1}, {addr.city}
+                      {addr.line1}{addr.line2 ? `, ${addr.line2}` : ''}, {addr.city}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -565,6 +586,8 @@ export function CheckoutScreen({ navigation }: Props) {
                 onPress={() => {
                   setSelectedAddressId('new');
                   setLine1('');
+                  setLine2('');
+                  setPinnedCoords(null);
                 }}
                 style={[styles.addrChip, selectedAddressId === 'new' && styles.addrChipActive]}
               >
@@ -589,6 +612,11 @@ export function CheckoutScreen({ navigation }: Props) {
           ) : null}
 
           <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Save Address As</Text>
+            <AddressTypeChips value={addressLabel} onChange={setAddressLabel} />
+          </View>
+
+          <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Recipient Full Name *</Text>
             <TextInput
               placeholder="Recipient Full Name *"
@@ -610,12 +638,40 @@ export function CheckoutScreen({ navigation }: Props) {
             />
           </View>
 
+          <AddressLocationPicker
+            currentLine1={line1}
+            currentLine2={line2}
+            currentCity={city}
+            currentPincode={pincode}
+            onApplyAddress={(resolved) => {
+              if (resolved.line1) setLine1(resolved.line1);
+              if (resolved.line2) setLine2(resolved.line2);
+              if (resolved.city) setCity(resolved.city);
+              if (resolved.pincode) setPincode(resolved.pincode);
+              if (resolved.stateCode) setStateCode(resolved.stateCode);
+              if (resolved.lat !== undefined && resolved.lon !== undefined) {
+                setPinnedCoords({ lat: resolved.lat, lon: resolved.lon });
+              }
+              setSelectedAddressId('new');
+            }}
+          />
+
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>House No, Street, Area *</Text>
+            <Text style={styles.fieldLabel}>House / Flat / Shop / Building No. *</Text>
             <TextInput
-              placeholder="House No, Street, Area *"
+              placeholder="e.g. Flat 204, Sai Residency *"
               value={line1}
               onChangeText={setLine1}
+              style={styles.input}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Street, Colony &amp; Nearby Landmark (Optional)</Text>
+            <TextInput
+              placeholder="e.g. Near Hanuman Mandir, Vazirabad"
+              value={line2}
+              onChangeText={setLine2}
               style={styles.input}
             />
           </View>
@@ -656,8 +712,41 @@ export function CheckoutScreen({ navigation }: Props) {
 
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Delivery Instructions (Optional)</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.noteChipRow}
+            >
+              {[
+                'Call before arriving',
+                'Surprise gift (call me first)',
+                'Leave at security / gate',
+                'Evening delivery (5–8 PM)',
+              ].map((preset) => {
+                const selected = notes.includes(preset);
+                return (
+                  <TouchableOpacity
+                    key={preset}
+                    onPress={() =>
+                      setNotes((prev) =>
+                        prev.includes(preset)
+                          ? prev
+                          : prev.trim()
+                            ? `${prev.trim()}, ${preset}`
+                            : preset,
+                      )
+                    }
+                    style={[styles.noteChip, selected && styles.noteChipActive]}
+                  >
+                    <Text style={[styles.noteChipText, selected && styles.noteChipTextActive]}>
+                      + {preset}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
             <TextInput
-              placeholder="Gate code, landmark, or surprise timing..."
+              placeholder="Gate code, floor, or surprise delivery timing..."
               value={notes}
               onChangeText={setNotes}
               style={styles.input}
@@ -892,6 +981,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  noteChipRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
+  noteChip: {
+    borderWidth: 1,
+    borderColor: COLORS.slate200,
+    backgroundColor: COLORS.cream,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  noteChipActive: {
+    backgroundColor: COLORS.navy900,
+    borderColor: COLORS.gold500,
+  },
+  noteChipText: { fontSize: 10, fontWeight: '700', color: COLORS.navy900 },
+  noteChipTextActive: { color: COLORS.gold400 },
   stateSelector: {
     flexDirection: 'row',
     justifyContent: 'space-between',

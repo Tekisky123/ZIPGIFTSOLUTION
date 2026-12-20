@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AddressLocationPicker, AddressTypeChips } from '../components/AddressLocationPicker';
 import { formatApiError, mobileApiFetch } from '../lib/api';
 import type { RootStackParamList } from '../navigation/types';
 import { type MobileCustomerUser, useMobileAuthStore } from '../stores/auth-store';
@@ -36,7 +37,9 @@ export function AuthScreen({ navigation, route }: Props) {
   const [resetToken, setResetToken] = useState('');
   const [resetRequested, setResetRequested] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [addressLabel, setAddressLabel] = useState('Home');
   const [addressLine1, setAddressLine1] = useState('');
+  const [addressLine2, setAddressLine2] = useState('');
   const [city, setCity] = useState('Nanded');
   const [stateCode, setStateCode] = useState('27');
   const [showStatePicker, setShowStatePicker] = useState(false);
@@ -201,8 +204,9 @@ export function AuthScreen({ navigation, route }: Props) {
             email: email.trim().toLowerCase(),
             password,
             address: {
-              label: 'Home',
+              label: addressLabel || 'Home',
               line1: addressLine1.trim(),
+              line2: addressLine2.trim() || undefined,
               city: city.trim(),
               state: selectedState.name,
               stateCode: selectedState.code,
@@ -283,27 +287,59 @@ export function AuthScreen({ navigation, route }: Props) {
                 style={styles.input}
               />
               <Text style={styles.sectionMiniLabel}>Default Delivery Address (Saved for Checkout)</Text>
-              <TextInput
-                placeholder="House No, Street, Area *"
-                value={addressLine1}
-                onChangeText={setAddressLine1}
-                style={styles.input}
+              <AddressTypeChips value={addressLabel} onChange={setAddressLabel} />
+              <AddressLocationPicker
+                currentLine1={addressLine1}
+                currentLine2={addressLine2}
+                currentCity={city}
+                currentPincode={pincode}
+                onApplyAddress={(resolved) => {
+                  if (resolved.line1) setAddressLine1(resolved.line1);
+                  if (resolved.line2) setAddressLine2(resolved.line2);
+                  if (resolved.city) setCity(resolved.city);
+                  if (resolved.pincode) setPincode(resolved.pincode);
+                  if (resolved.stateCode) setStateCode(resolved.stateCode);
+                }}
               />
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>House / Flat / Shop / Building No. *</Text>
+                <TextInput
+                  placeholder="e.g. Flat 204, Sai Residency *"
+                  value={addressLine1}
+                  onChangeText={setAddressLine1}
+                  style={styles.input}
+                />
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Street, Colony &amp; Nearby Landmark (Optional)</Text>
+                <TextInput
+                  placeholder="e.g. Near Hanuman Mandir, Vazirabad"
+                  value={addressLine2}
+                  onChangeText={setAddressLine2}
+                  style={styles.input}
+                />
+              </View>
               <View style={styles.row}>
-                <TextInput
-                  placeholder="City *"
-                  value={city}
-                  onChangeText={setCity}
-                  style={[styles.input, { flex: 1, minWidth: 0 }]}
-                />
-                <TextInput
-                  placeholder="Pincode *"
-                  value={pincode}
-                  onChangeText={setPincode}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  style={[styles.input, { width: 116 }]}
-                />
+                <View style={[styles.fieldGroup, { flex: 1, minWidth: 0 }]}>
+                  <Text style={styles.fieldLabel}>City *</Text>
+                  <TextInput
+                    placeholder="City *"
+                    value={city}
+                    onChangeText={setCity}
+                    style={styles.input}
+                  />
+                </View>
+                <View style={[styles.fieldGroup, { width: 120 }]}>
+                  <Text style={styles.fieldLabel}>Pincode *</Text>
+                  <TextInput
+                    placeholder="Pincode *"
+                    value={pincode}
+                    onChangeText={setPincode}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    style={styles.input}
+                  />
+                </View>
               </View>
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>State *</Text>
