@@ -120,6 +120,26 @@ export const upsertProductReviewSchema = z.object({
   comment: z.string().trim().min(3, 'Please write a short review').max(1000),
 });
 
+export const giftFinderInputSchema = z
+  .object({
+    recipient: z.string().trim().min(2, 'Please choose or enter a recipient').max(60),
+    occasion: z.string().trim().min(2, 'Please choose or enter an occasion').max(60),
+    minBudget: z.coerce.number().min(0).max(500000).optional(),
+    maxBudget: z.coerce.number().min(0).max(500000).optional(),
+    preferences: z.string().trim().max(300).optional(),
+    styleTags: z.array(z.string().trim().max(40)).max(8).default([]),
+  })
+  .refine(
+    (d) =>
+      d.minBudget === undefined ||
+      d.maxBudget === undefined ||
+      d.maxBudget >= d.minBudget,
+    {
+      message: 'Maximum budget must be greater than or equal to minimum budget',
+      path: ['maxBudget'],
+    },
+  );
+
 export type CartItemInput = z.infer<typeof cartItemInputSchema>;
 export type CustomerAddressInput = z.infer<typeof customerAddressInputSchema>;
 export type ReminderEventInput = z.infer<typeof reminderEventInputSchema>;
@@ -131,3 +151,4 @@ export type CreateCouponInput = z.infer<typeof createCouponSchema>;
 export type UpdateCouponInput = z.infer<typeof updateCouponSchema>;
 export type UpdateCustomerProfileInput = z.infer<typeof updateCustomerProfileSchema>;
 export type UpsertProductReviewInput = z.infer<typeof upsertProductReviewSchema>;
+export type GiftFinderInput = z.infer<typeof giftFinderInputSchema>;

@@ -14,6 +14,7 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { AiGiftFinderSection } from '../components/AiGiftFinderSection';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import { DEPARTMENT_IMAGES, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
@@ -340,6 +341,11 @@ export function HomeScreen({ navigation }: Props) {
             </View>
           </View>
         </TouchableOpacity>
+
+        <AiGiftFinderSection
+          onOpenProduct={(slug) => navigation.navigate('ProductDetail', { slug })}
+          onOpenCart={() => navigation.navigate('CartTab')}
+        />
 
         <View style={styles.sectionHeader}>
           <View>

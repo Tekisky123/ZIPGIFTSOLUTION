@@ -6,6 +6,7 @@ import {
   confirmCustomQuoteOrderSchema,
   createCustomQuoteSchema,
   customerAddressInputSchema,
+  giftFinderInputSchema,
   onlineCheckoutSchema,
   reminderEventInputSchema,
   updateCustomerProfileSchema,
@@ -17,6 +18,7 @@ import { authenticate, requirePortal } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { CustomQuotesService } from './custom-quotes.service.js';
+import { GiftFinderService } from './gift-finder.service.js';
 import { SamplesService } from './samples.service.js';
 import { StorefrontService } from './storefront.service.js';
 
@@ -53,6 +55,19 @@ storefrontRouter.get('/samples', async (_req, res, next) => {
     next(err);
   }
 });
+
+storefrontRouter.post(
+  '/gift-finder',
+  validateRequest({ body: giftFinderInputSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await GiftFinderService.recommend(req.body);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 storefrontRouter.get('/track/:orderNumber', async (req, res, next) => {
   try {
