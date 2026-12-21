@@ -6,10 +6,10 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AddressLocationPicker, AddressTypeChips } from '../components/AddressLocationPicker';
@@ -633,6 +633,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 13,
+    color: COLORS.navy900,
     backgroundColor: COLORS.cream,
   },
   submitBtn: {

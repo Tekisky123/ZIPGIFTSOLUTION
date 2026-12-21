@@ -7,12 +7,12 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
-  TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -21,9 +21,28 @@ import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { CategoryFilterBar } from '../components/CategoryFilterBar';
 import {
+  CombineHeroCard,
+  CombineProductRow,
+  CombineStepBar,
+  CombineStepTwoPanel,
+  getHamperWrapEntry,
+  getHamperWrapFee,
+  type SelectedHamperEntry,
+} from '../components/CombineHamperSection';
+import {
   DeliveredSampleShowcase,
   type DeliveredSampleItem,
 } from '../components/DeliveredSampleShowcase';
+import {
+  DECOR_SETUP_TIERS,
+  type DecorSetupTierId,
+  EventSetupFooterActions,
+  EventSetupHeroCard,
+  EventSetupStepBar,
+  EventSetupStepOneCard,
+  formatArrivalWindow,
+  getLocalIsoDate,
+} from '../components/EventSetupSection';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
@@ -54,12 +73,6 @@ interface QuoteItem {
   order?: { id: string; orderNumber: string; status: string } | null;
 }
 
-const SETUP_TIERS = [
-  { id: 'SIMPLE', label: 'Simple Room Setup (~₹499)' },
-  { id: 'THEME', label: 'Balloon Arch + Backdrop (~₹1,299)' },
-  { id: 'GRAND', label: 'Grand Event Setup (~₹2,499+)' },
-] as const;
-
 const BUDGET_FILTERS = [
   { id: 'all', label: 'Any Price', min: undefined, max: undefined },
   { id: 'under500', label: 'Under ₹500', min: undefined, max: 500 },
@@ -69,12 +82,8 @@ const BUDGET_FILTERS = [
 
 const PICKER_PAGE_SIZE = 6;
 
-interface SelectedHamperEntry {
-  product: MobileProduct;
-  variant: MobileProductVariant;
-}
-
 export function CustomScreen({ navigation, route }: Props) {
+  const { width } = useWindowDimensions();
   const user = useMobileAuthStore((s) => s.user);
   const addItem = useMobileCartStore((s) => s.addItem);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -82,6 +91,11 @@ export function CustomScreen({ navigation, route }: Props) {
   const [mode, setMode] = useState<'hamper' | 'quote' | 'party' | 'samples'>(
     route.params?.initialMode ?? 'hamper',
   );
+  const [combineGridY, setCombineGridY] = useState(0);
+  const [stepTwoY, setStepTwoY] = useState(0);
+  const [partyGridY, setPartyGridY] = useState(0);
+  const [partyStepOneY, setPartyStepOneY] = useState(0);
+  const [partyStepTwoY, setPartyStepTwoY] = useState(0);
   const [sampleCategory, setSampleCategory] = useState<string>('All');
   const [categories, setCategories] = useState<MobileCategory[]>([]);
   const [products, setProducts] = useState<MobileProduct[]>([]);
@@ -96,8 +110,12 @@ export function CustomScreen({ navigation, route }: Props) {
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedMap, setSelectedMap] = useState<Record<string, SelectedHamperEntry>>({});
+  const [partySelectedMap, setPartySelectedMap] = useState<Record<string, SelectedHamperEntry>>({});
   const [recipient, setRecipient] = useState('Wife / Anniversary Surprise');
+  const [customRecipient, setCustomRecipient] = useState('');
+  const [targetDateLabel, setTargetDateLabel] = useState('Tomorrow (1-Day Express)');
   const [cardMessage, setCardMessage] = useState('');
+  const [includeHamperWrap, setIncludeHamperWrap] = useState(true);
   const [includeResin, setIncludeResin] = useState(true);
 
   // Bespoke quote state
@@ -115,10 +133,15 @@ export function CustomScreen({ navigation, route }: Props) {
     null,
   );
 
-  // Party setup state
-  const [eventTime, setEventTime] = useState('6:00 PM');
-  const [setupTier, setSetupTier] = useState<'SIMPLE' | 'THEME' | 'GRAND'>('THEME');
-  const [venue, setVenue] = useState('');
+  // Event setup state
+  const [eventType, setEventType] = useState('Birthday Party');
+  const [eventDate, setEventDate] = useState(() => getLocalIsoDate(1));
+  const [eventTime, setEventTime] = useState('5:00 PM');
+  const [setupTier, setSetupTier] = useState<DecorSetupTierId>('basic');
+  const [venue, setVenue] = useState('Nanded City');
+  const [decorNotes, setDecorNotes] = useState('');
+  const [partyError, setPartyError] = useState<string | null>(null);
+  const [supportPhone, setSupportPhone] = useState<string | null>(null);
 
   useEffect(() => {
     if (route.params?.initialMode) {
@@ -136,10 +159,13 @@ export function CustomScreen({ navigation, route }: Props) {
       setMyQuotes([]);
       setConfirmedOrderNumber(null);
       setQuoteError(null);
-      setVenue('');
+      setVenue('Nanded City');
+      setDecorNotes('');
+      setPartyError(null);
       setCardMessage('');
       setRecipient('Wife / Anniversary Surprise');
       setSelectedMap({});
+      setPartySelectedMap({});
       setBagFeedback(null);
       return;
     }
@@ -235,6 +261,16 @@ export function CustomScreen({ navigation, route }: Props) {
   }, [loadProductsPage]);
 
   useEffect(() => {
+    mobileApiFetch<{ supportPhone?: string }>('/legal/business-config')
+      .then((res) => {
+        if (res.success && res.data?.supportPhone) {
+          setSupportPhone(res.data.supportPhone);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     if (useMobileAuthStore.getState().accessToken) {
       mobileApiFetch<QuoteItem[]>('/storefront/custom-quotes')
         .then((qRes) => {
@@ -248,53 +284,201 @@ export function CustomScreen({ navigation, route }: Props) {
     }
   }, [user]);
 
+  const isTwoColumn = (mode === 'hamper' || mode === 'party') && width >= 880;
   const stocked = products.filter((p) => p.variants?.length > 0 && getProductAvailableQty(p) > 0);
   const selectedEntries = Object.values(selectedMap);
+  const totalSelectedQty = selectedEntries.reduce((sum, entry) => sum + entry.quantity, 0);
   const selectedTotal = selectedEntries.reduce(
-    (sum, entry) => sum + Number(entry.variant.discountPrice ?? entry.variant.sellingPrice),
+    (sum, entry) =>
+      sum + Number(entry.variant.discountPrice ?? entry.variant.sellingPrice) * entry.quantity,
     0,
   );
+  const partyEntries = Object.values(partySelectedMap);
+  const partyTotalQty = partyEntries.reduce((sum, entry) => sum + entry.quantity, 0);
+  const partySelectedTotal = partyEntries.reduce(
+    (sum, entry) =>
+      sum + Number(entry.variant.discountPrice ?? entry.variant.sellingPrice) * entry.quantity,
+    0,
+  );
+  const wrapPricing = getHamperWrapFee(selectedEntries, includeHamperWrap);
+  const hamperEstimatedTotal = selectedEntries.length > 0 ? selectedTotal + wrapPricing.totalFee : 0;
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || selectedCategoryId || budgetFilter !== 'all',
+  );
 
-  function toggleSelect(product: MobileProduct, variant: MobileProductVariant) {
-    setSelectedMap((prev) => {
-      if (prev[variant.id]) {
+  function addEntryTo(
+    setter: typeof setSelectedMap,
+    product: MobileProduct,
+    variant: MobileProductVariant,
+  ) {
+    setPartyError(null);
+    setBagFeedback(null);
+    setter((prev) => {
+      const existing = prev[variant.id];
+      const maxAvail = Math.max(1, getProductAvailableQty(product));
+      if (existing) {
+        if (existing.quantity >= maxAvail) return prev;
+        return {
+          ...prev,
+          [variant.id]: { ...existing, quantity: existing.quantity + 1 },
+        };
+      }
+      return { ...prev, [variant.id]: { product, variant, quantity: 1 } };
+    });
+  }
+
+  function incrementEntryIn(setter: typeof setSelectedMap, variantId: string) {
+    setPartyError(null);
+    setBagFeedback(null);
+    setter((prev) => {
+      const existing = prev[variantId];
+      if (!existing) return prev;
+      const maxAvail = Math.max(1, getProductAvailableQty(existing.product));
+      if (existing.quantity >= maxAvail) return prev;
+      return {
+        ...prev,
+        [variantId]: { ...existing, quantity: existing.quantity + 1 },
+      };
+    });
+  }
+
+  function decrementEntryIn(setter: typeof setSelectedMap, variantId: string) {
+    setPartyError(null);
+    setBagFeedback(null);
+    setter((prev) => {
+      const existing = prev[variantId];
+      if (!existing) return prev;
+      if (existing.quantity <= 1) {
         const next = { ...prev };
-        delete next[variant.id];
+        delete next[variantId];
         return next;
       }
-      return { ...prev, [variant.id]: { product, variant } };
+      return {
+        ...prev,
+        [variantId]: { ...existing, quantity: existing.quantity - 1 },
+      };
     });
+  }
+
+  function removeEntryFrom(setter: typeof setSelectedMap, variantId: string) {
+    setPartyError(null);
+    setBagFeedback(null);
+    setter((prev) => {
+      if (!prev[variantId]) return prev;
+      const next = { ...prev };
+      delete next[variantId];
+      return next;
+    });
+  }
+
+  function handleQuickPickPartyItems() {
+    setPartyError(null);
+    if (stocked.length === 0) return;
+    const label = eventType.toLowerCase();
+    const matched = stocked.filter((p) => {
+      const text = `${p.name} ${p.category?.name ?? ''}`.toLowerCase();
+      if (label.includes('anniversary') || label.includes('couple')) {
+        return /candle|light|balloon|frame|rose|flower|decor|hamper/.test(text);
+      }
+      return /balloon|decor|light|arch|party|birthday|cake|banner|candle|gift/.test(text);
+    });
+    const picks = (matched.length >= 2 ? matched : stocked).slice(0, 2);
+    const nextMap: Record<string, SelectedHamperEntry> = {};
+    for (const p of picks) {
+      const v = p.variants[0];
+      if (v) nextMap[v.id] = { product: p, variant: v, quantity: 1 };
+    }
+    setPartySelectedMap(nextMap);
+    if (!isTwoColumn && partyStepTwoY > 0) {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, partyGridY + partyStepTwoY - 8),
+        animated: true,
+      });
+    }
+  }
+
+  function handleResetPickerFilters() {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setSelectedCategoryId('');
+    setBudgetFilter('all');
+    setPage(1);
+  }
+
+  function handleQuickPickCombo() {
+    setBagFeedback(null);
+    if (stocked.length === 0) return;
+    const label = (
+      recipient === 'Other' && customRecipient.trim() ? customRecipient : recipient
+    ).toLowerCase();
+    const matched = stocked.filter((p) => {
+      const text = `${p.name} ${p.category?.name ?? ''}`.toLowerCase();
+      if (label.includes('wife') || label.includes('girl')) {
+        return /teddy|crystal|frame|perfume|hamper|watch/.test(text);
+      }
+      if (label.includes('husband') || label.includes('boy')) {
+        return /watch|perfume|frame|hamper|mug/.test(text);
+      }
+      return /birthday|hamper|teddy|frame|gift|painting/.test(text);
+    });
+    const picks = (matched.length >= 2 ? matched : stocked).slice(0, 2);
+    const nextMap: Record<string, SelectedHamperEntry> = {};
+    for (const p of picks) {
+      const v = p.variants[0];
+      if (v) nextMap[v.id] = { product: p, variant: v, quantity: 1 };
+    }
+    setSelectedMap(nextMap);
+    if (!isTwoColumn && stepTwoY > 0) {
+      scrollRef.current?.scrollTo({ y: Math.max(0, combineGridY + stepTwoY - 8), animated: true });
+    }
   }
 
   function handleAddHamperToCart() {
     setBagFeedback(null);
     if (selectedEntries.length === 0) {
-      const msg = 'Choose at least one stocked gift to combine into your hamper.';
+      const msg = 'Pick at least one stocked gift in Step 1 (or tap Quick-Pick Starter Combo).';
       setBagFeedback({ type: 'error', text: msg });
       if (Platform.OS !== 'web') Alert.alert('Select Items', msg);
       return;
     }
-    selectedEntries.forEach(({ product: p, variant: v }, idx) => {
+
+    const effectiveRecipient =
+      recipient === 'Other' && customRecipient.trim() ? customRecipient.trim() : recipient;
+    const wrapTarget = getHamperWrapEntry(selectedEntries);
+    const orderedEntries = wrapTarget
+      ? [wrapTarget, ...selectedEntries.filter((e) => e.variant.id !== wrapTarget.variant.id)]
+      : selectedEntries;
+
+    orderedEntries.forEach(({ product: p, variant: v, quantity }, idx) => {
+      const unitWrapFee = Number(p.customizationConfig?.giftWrapFee ?? 49);
+      const isPrimaryBoxLine = idx === 0;
       addItem({
         variantId: v.id,
         productName: p.name,
         variantName: v.variantName,
         sku: v.sku,
         unitPrice: Number(v.discountPrice ?? v.sellingPrice),
-        quantity: 1,
-        giftWrapRequired: idx === 0,
-        giftMessage:
-          idx === 0
-            ? `[Custom Hamper · ${recipient}${includeResin ? ' · 1-Day Resin/Handmade Pre-Book' : ''}] ${cardMessage}`
-            : undefined,
+        quantity,
+        giftWrapRequired: isPrimaryBoxLine && includeHamperWrap,
+        giftWrapFee: isPrimaryBoxLine && includeHamperWrap ? unitWrapFee : undefined,
+        giftMessage: isPrimaryBoxLine
+          ? `[Custom Hamper · ${effectiveRecipient} · ${targetDateLabel}${
+              includeResin ? ' · 1-Day Resin/Handmade Pre-Book' : ''
+            }] ${cardMessage.trim()}`
+          : undefined,
+        customNameText:
+          isPrimaryBoxLine && includeResin ? `Hamper + Handmade/Resin (${effectiveRecipient})` : undefined,
         imageUrl: resolveMediaUrl(p.images?.[0]?.url) ?? undefined,
       });
     });
-    const addedCount = selectedEntries.length;
+
+    const addedCount = totalSelectedQty;
     setSelectedMap({});
     setBagFeedback({
       type: 'success',
-      text: `${addedCount} combined item(s) added to your bag.`,
+      text: `${addedCount} item(s) added to your bag (${
+        includeHamperWrap ? 'with Luxury Gift Box & Wrap' : 'no gift wrap'
+      }).`,
     });
     if (Platform.OS !== 'web') {
       Alert.alert('Added Custom Hamper', `${addedCount} combined items added to bag!`, [
@@ -473,31 +657,57 @@ export function CustomScreen({ navigation, route }: Props) {
     }
   }
 
+  function getPartyTierObj() {
+    return DECOR_SETUP_TIERS.find((t) => t.id === setupTier) ?? DECOR_SETUP_TIERS[0];
+  }
+
+  function handlePartyWhatsAppQuote() {
+    const tierObj = getPartyTierObj();
+    const arrivalWindow = formatArrivalWindow(eventTime);
+    const cleanVenue = venue.trim() || 'Nanded';
+    const notePart = decorNotes.trim() ? ` Theme notes: ${decorNotes.trim()}.` : '';
+    const text = `Hi GiftSolutionOnline, I want ${eventType} decoration setup (${tierObj.name}) on ${eventDate} at ${eventTime} (Arrival: ${arrivalWindow}, Venue: ${cleanVenue}).${notePart} Please confirm setup charges.`;
+    const digits = supportPhone ? supportPhone.replace(/\D/g, '').slice(-10) : '';
+    const waBase = /^[6-9]\d{9}$/.test(digits) ? `https://wa.me/91${digits}` : 'https://wa.me/';
+    void Linking.openURL(`${waBase}?text=${encodeURIComponent(text)}`);
+  }
+
   function handleBookPartySetup() {
+    setPartyError(null);
     setBagFeedback(null);
-    if (venue.trim().length < 3 || selectedEntries.length === 0) {
-      const msg = 'Enter venue address and select at least one decor item.';
-      setBagFeedback({ type: 'error', text: msg });
-      if (Platform.OS !== 'web') Alert.alert('Incomplete Details', msg);
+    if (venue.trim().length < 3) {
+      const msg = 'Please enter your event venue / area in Nanded.';
+      setPartyError(msg);
+      if (Platform.OS !== 'web') Alert.alert('Venue Required', msg);
       return;
     }
-    selectedEntries.forEach(({ product: p, variant: v }, idx) => {
+    if (partyEntries.length === 0) {
+      const msg =
+        'Please select at least 1 party/gift item to combine with your setup, or tap "Confirm Setup Quote on WhatsApp" to book custom decoration only.';
+      setPartyError(msg);
+      if (Platform.OS !== 'web') Alert.alert('Select Items', msg);
+      return;
+    }
+    const tierObj = getPartyTierObj();
+    const arrivalWindow = formatArrivalWindow(eventTime);
+    const fullSetupNote = `[3-4 Hr Party Decor Setup] Event: ${eventType} | Package: ${tierObj.name} | Event: ${eventDate} ${eventTime} (Arrive ${arrivalWindow}) | Venue: ${venue.trim()}${
+      decorNotes.trim() ? ` | Theme: ${decorNotes.trim()}` : ''
+    }`;
+
+    partyEntries.forEach(({ product: p, variant: v, quantity }, idx) => {
       addItem({
         variantId: v.id,
         productName: p.name,
         variantName: v.variantName,
         sku: v.sku,
         unitPrice: Number(v.discountPrice ?? v.sellingPrice),
-        quantity: 1,
+        quantity,
         giftWrapRequired: false,
-        giftMessage:
-          idx === 0
-            ? `[3–4 Hr Event Setup · ${setupTier}] Venue: ${venue} | Event Time: ${eventTime}`
-            : undefined,
+        giftMessage: idx === 0 ? fullSetupNote.slice(0, 280) : undefined,
         imageUrl: resolveMediaUrl(p.images?.[0]?.url) ?? undefined,
       });
     });
-    setSelectedMap({});
+    setPartySelectedMap({});
     navigation.navigate('CartTab');
   }
 
@@ -513,6 +723,172 @@ export function CustomScreen({ navigation, route }: Props) {
       setInstagramUrl(sample.instagramUrl);
     }
   }
+
+  const activeEntryMap = mode === 'party' ? partySelectedMap : selectedMap;
+  const setActiveEntryMap = mode === 'party' ? setPartySelectedMap : setSelectedMap;
+  const activeEntries = mode === 'party' ? partyEntries : selectedEntries;
+  const activeTotalQty = mode === 'party' ? partyTotalQty : totalSelectedQty;
+  const activeStickyTotal = mode === 'party' ? partySelectedTotal : hamperEstimatedTotal;
+
+  const renderSharedPickerCard = () => (
+    <View style={[styles.card, isTwoColumn && mode === 'hamper' && styles.combineColLeft]}>
+      <View style={styles.stepTwoHeader}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.cardTitle}>
+            {mode === 'hamper'
+              ? `1. Pick Gifts to Combine (${totalSelectedQty} added)`
+              : `2. Pick Decor & Gift Items (${partyTotalQty} added)`}
+          </Text>
+          <Text style={styles.subText}>
+            {mode === 'hamper'
+              ? 'Tap + Add on any gifts below — adjust quantities or mix different items.'
+              : 'Optional: Add balloons, decor or gifts for our team to bring & set up.'}
+          </Text>
+        </View>
+        {activeEntries.length > 0 ? (
+          <TouchableOpacity onPress={() => setActiveEntryMap({})}>
+            <Text style={styles.trayClear}>Clear All</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
+        <Ionicons name="search" size={16} color={searchFocused ? COLORS.navy900 : COLORS.slate400} />
+        <TextInput
+          placeholder="Search 1,000+ gifts by name, SKU or tag..."
+          placeholderTextColor={COLORS.slate400}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
+          style={[
+            styles.searchInput,
+            Platform.OS === 'web' && ({ outlineWidth: 0, outlineStyle: 'none' } as never),
+          ]}
+        />
+        {searchQuery.length > 0 ? (
+          <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <Ionicons name="close-circle" size={16} color={COLORS.slate400} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      <CategoryFilterBar
+        categories={categories}
+        selectedCategoryId={selectedCategoryId}
+        onSelectCategory={setSelectedCategoryId}
+        compactLimit={4}
+      />
+
+      <View style={styles.budgetWrap}>
+        {BUDGET_FILTERS.map((b) => {
+          const active = budgetFilter === b.id;
+          return (
+            <TouchableOpacity
+              key={b.id}
+              onPress={() => setBudgetFilter(b.id)}
+              style={[styles.budgetChip, active && styles.budgetChipActive]}
+            >
+              <Text style={[styles.budgetChipText, active && styles.budgetChipTextActive]}>
+                {b.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <View style={styles.countMetaRow}>
+        <Text style={styles.countMeta}>
+          {totalProducts > 0
+            ? `Showing ${(page - 1) * PICKER_PAGE_SIZE + 1}–${Math.min(
+                (page - 1) * PICKER_PAGE_SIZE + stocked.length,
+                totalProducts,
+              )} of ${totalProducts} in-stock gifts`
+            : '0 in-stock gifts'}
+        </Text>
+        {hasActiveFilters ? (
+          <TouchableOpacity onPress={handleResetPickerFilters}>
+            <Text style={styles.resetFilterLink}>Reset filters</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {loadingProducts ? (
+        <ActivityIndicator color={COLORS.navy900} style={{ marginVertical: 18 }} />
+      ) : stocked.length === 0 ? (
+        <View style={styles.emptyFilterBox}>
+          <Text style={styles.subText}>No in-stock gifts matched your search or filters.</Text>
+          {hasActiveFilters ? (
+            <TouchableOpacity onPress={handleResetPickerFilters} style={styles.resetBtn}>
+              <Text style={styles.resetBtnText}>Show All Available Gifts</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : (
+        stocked.map((p) => {
+          const v = p.variants[0];
+          if (!v) return null;
+          const entryQty = activeEntryMap[v.id]?.quantity ?? 0;
+          return (
+            <CombineProductRow
+              key={p.id}
+              product={p}
+              variant={v}
+              quantity={entryQty}
+              onAdd={() => addEntryTo(setActiveEntryMap, p, v)}
+              onIncrement={() => incrementEntryIn(setActiveEntryMap, v.id)}
+              onDecrement={() => decrementEntryIn(setActiveEntryMap, v.id)}
+            />
+          );
+        })
+      )}
+
+      {totalPages > 1 ? (
+        <View style={styles.pagerBar}>
+          <TouchableOpacity
+            disabled={page <= 1 || loadingProducts}
+            onPress={() => void loadProductsPage(page - 1, false)}
+            style={[styles.pagerBtn, (page <= 1 || loadingProducts) && styles.pagerBtnDisabled]}
+          >
+            <Text style={styles.pagerBtnText}>‹ Prev</Text>
+          </TouchableOpacity>
+          <Text style={styles.pagerInfo}>
+            Page {page} of {totalPages}
+          </Text>
+          <TouchableOpacity
+            disabled={page >= totalPages || loadingProducts}
+            onPress={() => void loadProductsPage(page + 1, false)}
+            style={[
+              styles.pagerBtn,
+              (page >= totalPages || loadingProducts) && styles.pagerBtnDisabled,
+            ]}
+          >
+            <Text style={styles.pagerBtnText}>Next ›</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {mode === 'party' ? (
+        <EventSetupFooterActions
+          eventType={eventType}
+          eventDate={eventDate}
+          eventTime={eventTime}
+          venue={venue}
+          setupTier={setupTier}
+          selectedEntries={partyEntries}
+          totalQty={partyTotalQty}
+          selectedTotal={partySelectedTotal}
+          errorText={partyError}
+          onIncrementEntry={(vId) => incrementEntryIn(setPartySelectedMap, vId)}
+          onDecrementEntry={(vId) => decrementEntryIn(setPartySelectedMap, vId)}
+          onRemoveEntry={(vId) => removeEntryFrom(setPartySelectedMap, vId)}
+          onClearAll={() => setPartySelectedMap({})}
+          onWhatsAppQuote={handlePartyWhatsAppQuote}
+          onBookSetup={handleBookPartySetup}
+        />
+      ) : null}
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -543,8 +919,10 @@ export function CustomScreen({ navigation, route }: Props) {
         ref={scrollRef}
         contentContainerStyle={[
           styles.scroll,
+          isTwoColumn && styles.scrollWide,
           (mode === 'hamper' || mode === 'party') &&
-            selectedEntries.length > 0 && { paddingBottom: 88 },
+            !isTwoColumn &&
+            activeEntries.length > 0 && { paddingBottom: 92 },
         ]}
         keyboardShouldPersistTaps="handled"
       >
@@ -554,286 +932,123 @@ export function CustomScreen({ navigation, route }: Props) {
             onUseSampleForQuote={handleUseSampleForQuote}
             onBuildComboFromSample={() => setMode('hamper')}
           />
-        ) : mode === 'hamper' || mode === 'party' ? (
+        ) : mode === 'party' ? (
           <>
-            <TouchableOpacity
-              activeOpacity={0.88}
-              onPress={() => {
-                setSampleCategory(mode === 'party' ? 'Party Decoration' : 'All');
+            <EventSetupHeroCard
+              hasProducts={stocked.length > 0}
+              onQuickPick={handleQuickPickPartyItems}
+              onOpenSamples={() => {
+                setSampleCategory('Party Decoration');
                 setMode('samples');
               }}
-              style={styles.samplesTeaserBanner}
-            >
-              <View style={styles.samplesTeaserIcon}>
-                <Ionicons
-                  name={mode === 'party' ? 'sparkles-outline' : 'images-outline'}
-                  size={18}
-                  color={COLORS.navy950}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.samplesTeaserTitle}>
-                  {mode === 'party'
-                    ? 'Event Setup Photos & Videos'
-                    : 'Delivered Hamper Photos & Videos'}
-                </Text>
-                <Text style={styles.samplesTeaserSub}>
-                  {mode === 'party'
-                    ? 'See real 3–4 hr balloon & venue setups delivered by our team'
-                    : 'See real hampers crafted & delivered by our team for inspiration'}
-                </Text>
-              </View>
-              <Text style={styles.samplesTeaserCta}>View →</Text>
-            </TouchableOpacity>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>
-                {mode === 'hamper'
-                  ? '1. Pick Products to Combine in Your Hamper'
-                  : '1. Pick Party & Balloon Items for 3–4 Hr Setup'}
-              </Text>
-
-              {selectedEntries.length > 0 ? (
-                <View style={styles.selectedTray}>
-                  <View style={styles.trayHeader}>
-                    <Text style={styles.trayTitle}>
-                      Selected ({selectedEntries.length}) · ₹{selectedTotal}
-                    </Text>
-                    <TouchableOpacity onPress={() => setSelectedMap({})}>
-                      <Text style={styles.trayClear}>Clear All</Text>
-                    </TouchableOpacity>
-                  </View>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    {selectedEntries.map(({ product: sp, variant: sv }) => (
-                      <TouchableOpacity
-                        key={sv.id}
-                        onPress={() => toggleSelect(sp, sv)}
-                        style={styles.selectedChip}
-                      >
-                        <Text style={styles.selectedChipText} numberOfLines={1}>
-                          {sp.name} · ₹{sv.discountPrice ?? sv.sellingPrice} ✕
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                </View>
-              ) : null}
-
-              <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
-                <Ionicons name="search" size={16} color={searchFocused ? COLORS.navy900 : COLORS.slate400} />
-                <TextInput
-                  placeholder="Search 1,000+ gifts by name, SKU or tag..."
-                  placeholderTextColor={COLORS.slate400}
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setSearchFocused(false)}
-                  style={[
-                    styles.searchInput,
-                    Platform.OS === 'web' && ({ outlineWidth: 0, outlineStyle: 'none' } as never),
-                  ]}
-                />
-                {searchQuery.length > 0 ? (
-                  <TouchableOpacity onPress={() => setSearchQuery('')}>
-                    <Ionicons name="close-circle" size={16} color={COLORS.slate400} />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-
-              <CategoryFilterBar
-                categories={categories}
-                selectedCategoryId={selectedCategoryId}
-                onSelectCategory={setSelectedCategoryId}
-                compactLimit={4}
-              />
-
-              <View style={styles.budgetWrap}>
-                {BUDGET_FILTERS.map((b) => {
-                  const active = budgetFilter === b.id;
-                  return (
-                    <TouchableOpacity
-                      key={b.id}
-                      onPress={() => setBudgetFilter(b.id)}
-                      style={[styles.budgetChip, active && styles.budgetChipActive]}
-                    >
-                      <Text style={[styles.budgetChipText, active && styles.budgetChipTextActive]}>
-                        {b.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.countMeta}>
-                {totalProducts > 0
-                  ? `Showing ${(page - 1) * PICKER_PAGE_SIZE + 1}–${Math.min(
-                      (page - 1) * PICKER_PAGE_SIZE + stocked.length,
-                      totalProducts,
-                    )} of ${totalProducts} in-stock gifts`
-                  : '0 in-stock gifts'}
-              </Text>
-
-              {loadingProducts ? (
-                <ActivityIndicator color={COLORS.navy900} style={{ marginVertical: 18 }} />
-              ) : stocked.length === 0 ? (
-                <Text style={styles.subText}>
-                  No stocked products matched your search/filter. Try clearing filters.
-                </Text>
-              ) : (
-                stocked.map((p) => {
-                  const v = p.variants[0];
-                  if (!v) return null;
-                  const selected = Boolean(selectedMap[v.id]);
-                  const thumb = resolveMediaUrl(p.images?.[0]?.url);
-                  return (
-                    <TouchableOpacity
-                      key={p.id}
-                      onPress={() => toggleSelect(p, v)}
-                      style={[styles.pickRow, selected && styles.pickRowActive]}
-                    >
-                      <View style={styles.pickThumbWrap}>
-                        {thumb ? (
-                          <Image source={{ uri: thumb }} style={styles.pickThumb} resizeMode="cover" />
-                        ) : (
-                          <Ionicons name="gift-outline" size={18} color={COLORS.navy700} />
-                        )}
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
-                        <Text style={styles.pickName} numberOfLines={2}>
-                          {p.name}
-                        </Text>
-                        <Text style={styles.pickMeta} numberOfLines={1}>
-                          {p.category?.name ?? 'Gift'} · ₹{v.discountPrice ?? v.sellingPrice}
-                        </Text>
-                      </View>
-                      <Text style={styles.pickCheck}>{selected ? '✓ Added' : '+ Add'}</Text>
-                    </TouchableOpacity>
-                  );
+            />
+            <EventSetupStepBar
+              totalQty={partyTotalQty}
+              isTwoColumn={isTwoColumn}
+              onJumpToStepOne={() =>
+                scrollRef.current?.scrollTo({
+                  y: Math.max(0, partyGridY + partyStepOneY - 8),
+                  animated: true,
                 })
-              )}
-
-              {totalPages > 1 ? (
-                <View style={styles.pagerBar}>
-                  <TouchableOpacity
-                    disabled={page <= 1 || loadingProducts}
-                    onPress={() => void loadProductsPage(page - 1, false)}
-                    style={[styles.pagerBtn, (page <= 1 || loadingProducts) && styles.pagerBtnDisabled]}
-                  >
-                    <Text style={styles.pagerBtnText}>‹ Prev</Text>
-                  </TouchableOpacity>
-                  <Text style={styles.pagerInfo}>
-                    Page {page} of {totalPages}
-                  </Text>
-                  <TouchableOpacity
-                    disabled={page >= totalPages || loadingProducts}
-                    onPress={() => void loadProductsPage(page + 1, false)}
-                    style={[
-                      styles.pagerBtn,
-                      (page >= totalPages || loadingProducts) && styles.pagerBtnDisabled,
-                    ]}
-                  >
-                    <Text style={styles.pagerBtnText}>Next ›</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : null}
+              }
+              onJumpToStepTwo={() =>
+                scrollRef.current?.scrollTo({
+                  y: Math.max(0, partyGridY + partyStepTwoY - 8),
+                  animated: true,
+                })
+              }
+            />
+            <View
+              onLayout={(e) => setPartyGridY(e.nativeEvent.layout.y)}
+              style={[styles.combineGrid, isTwoColumn && styles.combineGridWide]}
+            >
+              <View
+                onLayout={(e) => setPartyStepOneY(e.nativeEvent.layout.y)}
+                style={isTwoColumn ? styles.partyColLeft : undefined}
+              >
+                <EventSetupStepOneCard
+                  eventType={eventType}
+                  onChangeEventType={setEventType}
+                  venue={venue}
+                  onChangeVenue={(val) => {
+                    setPartyError(null);
+                    setVenue(val);
+                  }}
+                  eventDate={eventDate}
+                  onChangeEventDate={setEventDate}
+                  eventTime={eventTime}
+                  onChangeEventTime={setEventTime}
+                  setupTier={setupTier}
+                  onChangeSetupTier={setSetupTier}
+                  decorNotes={decorNotes}
+                  onChangeDecorNotes={setDecorNotes}
+                  errorText={partyError}
+                />
+              </View>
+              <View
+                onLayout={(e) => setPartyStepTwoY(e.nativeEvent.layout.y)}
+                style={isTwoColumn ? styles.partyColRight : undefined}
+              >
+                {renderSharedPickerCard()}
+              </View>
             </View>
+          </>
+        ) : mode === 'hamper' ? (
+          <>
+            <CombineHeroCard
+              hasProducts={stocked.length > 0}
+              onQuickPick={handleQuickPickCombo}
+              onOpenSamples={() => {
+                setSampleCategory('All');
+                setMode('samples');
+              }}
+            />
+            <CombineStepBar
+              totalQty={totalSelectedQty}
+              isTwoColumn={isTwoColumn}
+              onJumpToPreview={() =>
+                scrollRef.current?.scrollTo({
+                  y: Math.max(0, combineGridY + stepTwoY - 8),
+                  animated: true,
+                })
+              }
+            />
+            <View
+              onLayout={(e) => setCombineGridY(e.nativeEvent.layout.y)}
+              style={[styles.combineGrid, isTwoColumn && styles.combineGridWide]}
+            >
+              {renderSharedPickerCard()}
 
-            <View style={styles.card}>
-              {mode === 'hamper' ? (
-                <>
-                  <Text style={styles.cardTitle}>2. Greeting Card &amp; Resin Pre-Booking</Text>
-                  <TextInput
-                    placeholder="Surprise For (e.g. Wife, Boyfriend, Best Friend)"
-                    value={recipient}
-                    onChangeText={setRecipient}
-                    style={styles.input}
-                  />
-                  <TextInput
-                    placeholder="Personalised card message..."
-                    value={cardMessage}
-                    onChangeText={setCardMessage}
-                    multiline
-                    style={[styles.input, { minHeight: 68 }]}
-                  />
-                  <View style={styles.switchRow}>
-                    <Text style={styles.switchText}>Include 1-Day Resin / Handmade Pre-Book</Text>
-                    <Switch value={includeResin} onValueChange={setIncludeResin} />
-                  </View>
-                  <TouchableOpacity onPress={handleAddHamperToCart} style={styles.primaryBtn}>
-                    <Text style={styles.primaryBtnText}>
-                      Add Combined Hamper to Cart ({selectedEntries.length} · ₹{selectedTotal}) →
-                    </Text>
-                  </TouchableOpacity>
-                  {bagFeedback ? (
-                    <View
-                      style={[
-                        styles.bagBanner,
-                        bagFeedback.type === 'success' ? styles.bagBannerOk : styles.errorBanner,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.bagBannerText,
-                          bagFeedback.type === 'success'
-                            ? styles.confirmedTitle
-                            : styles.errorText,
-                        ]}
-                      >
-                        {bagFeedback.text}
-                      </Text>
-                      {bagFeedback.type === 'success' ? (
-                        <TouchableOpacity
-                          onPress={() => navigation.navigate('CartTab')}
-                          style={styles.confirmedTrackBtn}
-                        >
-                          <Text style={styles.confirmedTrackText}>View Cart / Bag →</Text>
-                        </TouchableOpacity>
-                      ) : null}
-                    </View>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <Text style={styles.cardTitle}>2. Event Venue &amp; Arrival Timing</Text>
-                  <TextInput
-                    placeholder="Event Venue / Area in Nanded"
-                    value={venue}
-                    onChangeText={setVenue}
-                    style={styles.input}
-                  />
-                  <TextInput
-                    placeholder="Event Start Time (e.g. 6:00 PM)"
-                    value={eventTime}
-                    onChangeText={setEventTime}
-                    style={styles.input}
-                  />
-                  <View style={styles.tierWrap}>
-                    {SETUP_TIERS.map((tier) => (
-                      <TouchableOpacity
-                        key={tier.id}
-                        onPress={() => setSetupTier(tier.id)}
-                        style={[styles.tierBtn, setupTier === tier.id && styles.tierBtnActive]}
-                      >
-                        <Text
-                          style={[
-                            styles.tierText,
-                            setupTier === tier.id && styles.tierTextActive,
-                          ]}
-                        >
-                          {tier.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                  <TouchableOpacity onPress={handleBookPartySetup} style={styles.primaryBtn}>
-                    <Text style={styles.primaryBtnText}>Continue to Cart &amp; Schedule →</Text>
-                  </TouchableOpacity>
-                  {bagFeedback?.type === 'error' ? (
-                    <View style={styles.errorBanner}>
-                      <Text style={styles.errorText}>{bagFeedback.text}</Text>
-                    </View>
-                  ) : null}
-                </>
-              )}
+              <View
+                onLayout={(e) => setStepTwoY(e.nativeEvent.layout.y)}
+                style={isTwoColumn ? styles.combineColRight : undefined}
+              >
+                <CombineStepTwoPanel
+                  selectedEntries={selectedEntries}
+                  itemsSubtotal={selectedTotal}
+                  totalQty={totalSelectedQty}
+                  recipient={recipient}
+                  customRecipient={customRecipient}
+                  onSelectRecipient={setRecipient}
+                  onChangeCustomRecipient={setCustomRecipient}
+                  targetDateLabel={targetDateLabel}
+                  onChangeTargetDateLabel={setTargetDateLabel}
+                  cardMessage={cardMessage}
+                  onChangeCardMessage={setCardMessage}
+                  includeHamperWrap={includeHamperWrap}
+                  onToggleHamperWrap={setIncludeHamperWrap}
+                  includeResin={includeResin}
+                  onToggleResin={setIncludeResin}
+                  onIncrementEntry={(vId) => incrementEntryIn(setSelectedMap, vId)}
+                  onDecrementEntry={(vId) => decrementEntryIn(setSelectedMap, vId)}
+                  onRemoveEntry={(vId) => removeEntryFrom(setSelectedMap, vId)}
+                  onClearAll={() => setSelectedMap({})}
+                  onQuickPick={handleQuickPickCombo}
+                  onAddToBag={handleAddHamperToCart}
+                  onGoToCart={() => navigation.navigate('CartTab')}
+                  bagFeedback={bagFeedback}
+                />
+              </View>
             </View>
           </>
         ) : !user ? (
@@ -990,19 +1205,31 @@ export function CustomScreen({ navigation, route }: Props) {
           </View>
         )}
       </ScrollView>
-      {(mode === 'hamper' || mode === 'party') && selectedEntries.length > 0 ? (
+      {(mode === 'hamper' || mode === 'party') && !isTwoColumn && activeEntries.length > 0 ? (
         <View style={styles.stickyFooter}>
           <View style={{ flex: 1 }}>
             <Text style={styles.stickyCount}>
-              {selectedEntries.length} item{selectedEntries.length > 1 ? 's' : ''} selected
+              {activeTotalQty} item{activeTotalQty > 1 ? 's' : ''} selected
+              {mode === 'hamper' && includeHamperWrap ? ' (incl. wrap)' : ''}
             </Text>
-            <Text style={styles.stickyTotal}>₹{selectedTotal}</Text>
+            <Text style={styles.stickyTotal}>₹{activeStickyTotal}</Text>
           </View>
           <TouchableOpacity
-            onPress={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            onPress={() => {
+              if (mode === 'hamper' && stepTwoY > 0) {
+                scrollRef.current?.scrollTo({
+                  y: Math.max(0, combineGridY + stepTwoY - 8),
+                  animated: true,
+                });
+              } else {
+                scrollRef.current?.scrollToEnd({ animated: true });
+              }
+            }}
             style={styles.stickyBtn}
           >
-            <Text style={styles.stickyBtnText}>Continue to Step 2 ↓</Text>
+            <Text style={styles.stickyBtnText}>
+              {mode === 'party' ? 'Review & Book ↓' : 'Preview & Finish ↓'}
+            </Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -1033,6 +1260,61 @@ const styles = StyleSheet.create({
     maxWidth: 720,
     alignSelf: 'center',
   },
+  scrollWide: {
+    maxWidth: 1120,
+  },
+  combineGrid: {
+    gap: 14,
+  },
+  combineGridWide: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 16,
+  },
+  combineColLeft: {
+    flex: 3,
+    minWidth: 0,
+  },
+  combineColRight: {
+    flex: 2,
+    minWidth: 0,
+  },
+  partyColLeft: {
+    flex: 2,
+    minWidth: 0,
+  },
+  partyColRight: {
+    flex: 3,
+    minWidth: 0,
+  },
+  countMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  resetFilterLink: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.gold700,
+    textDecorationLine: 'underline',
+  },
+  emptyFilterBox: {
+    paddingVertical: 16,
+    alignItems: 'center',
+    gap: 10,
+  },
+  resetBtn: {
+    backgroundColor: COLORS.navy900,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  resetBtnText: {
+    color: COLORS.gold400,
+    fontSize: 12,
+    fontWeight: '800',
+  },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -1042,6 +1324,15 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cardTitle: { fontSize: 15, fontWeight: '800', color: COLORS.navy900 },
+  stepTwoHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.slate100,
+  },
   subText: { fontSize: 12, color: COLORS.slate500 },
   pickRow: {
     flexDirection: 'row',
@@ -1063,6 +1354,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 13,
+    color: COLORS.navy900,
     backgroundColor: COLORS.cream,
   },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
