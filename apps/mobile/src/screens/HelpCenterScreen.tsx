@@ -4,10 +4,10 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatApiError, mobileApiFetch } from '../lib/api';
@@ -516,6 +516,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 13,
+    color: COLORS.navy900,
     backgroundColor: COLORS.cream,
   },
   msgBox: { borderRadius: 10, padding: 10, borderWidth: 1 },
