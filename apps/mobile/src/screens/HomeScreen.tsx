@@ -317,6 +317,29 @@ export function HomeScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
 
+        {/* Attractive Photo Quotes Spotlight */}
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => openAction('quote')}
+          style={styles.photoQuoteCard}
+        >
+          <View style={styles.photoQuoteIconBox}>
+            <Ionicons name="camera" size={20} color={COLORS.navy950} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text style={styles.photoQuoteEyebrow}>PHOTO QUOTES · FREE CUSTOM ESTIMATE</Text>
+            <Text style={styles.photoQuoteTitle}>Share Any Gift Photo or Instagram Reel</Text>
+            <Text style={styles.photoQuoteDesc}>
+              Upload a screenshot or video of a hamper you love — our designers craft it to match &amp; send your price estimate on WhatsApp.
+            </Text>
+            <View style={styles.photoQuoteCtaRow}>
+              <View style={styles.photoQuoteBtn}>
+                <Text style={styles.photoQuoteBtnText}>Upload Photo &amp; Get Quote →</Text>
+              </View>
+            </View>
+          </View>
+        </TouchableOpacity>
+
         <View style={styles.sectionHeader}>
           <View>
             <Text style={styles.eyebrow}>IN STOCK &amp; READY TO SHIP</Text>
@@ -615,6 +638,57 @@ const styles = StyleSheet.create({
   spinQuickTile: {
     backgroundColor: COLORS.navy900,
     borderColor: COLORS.gold500,
+  },
+  photoQuoteCard: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: COLORS.navy900,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+  },
+  photoQuoteIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: COLORS.gold500,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  photoQuoteEyebrow: {
+    color: COLORS.gold400,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  photoQuoteTitle: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  photoQuoteDesc: {
+    color: COLORS.slate200,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  photoQuoteCtaRow: {
+    flexDirection: 'row',
+    marginTop: 6,
+  },
+  photoQuoteBtn: {
+    backgroundColor: COLORS.gold500,
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  photoQuoteBtnText: {
+    color: COLORS.navy950,
+    fontSize: 11,
+    fontWeight: '900',
   },
   offersCard: {
     marginTop: 14,
