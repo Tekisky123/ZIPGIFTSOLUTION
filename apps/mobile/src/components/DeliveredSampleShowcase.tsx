@@ -57,7 +57,7 @@ const BUILTIN_DELIVERED_SAMPLES: DeliveredSampleItem[] = [
     mediaType: 'IMAGE',
     mediaUrl: null,
     localSource: DELIVERED_SAMPLE_IMAGES.customHamper,
-    turnaround: '1-Day Nanded Express',
+    turnaround: 'Fastest Nanded Delivery',
     estimatedPrice: 'Est. ₹1,299 – ₹2,499',
     highlights: ['Rigid navy-gold box', 'Custom greeting card', 'Shatter-safe packing'],
     suggestedNote:
@@ -72,7 +72,7 @@ const BUILTIN_DELIVERED_SAMPLES: DeliveredSampleItem[] = [
     mediaType: 'IMAGE',
     mediaUrl: null,
     localSource: DELIVERED_SAMPLE_IMAGES.resinArt,
-    turnaround: 'Pre-Book · Ready in 1 Day',
+    turnaround: 'Pre-Book · Fastest Crafting',
     estimatedPrice: 'Est. ₹799 – ₹1,499',
     highlights: ['Real dried flowers', 'Custom initials & gold foil', 'High-gloss UV finish'],
     suggestedNote:
@@ -87,7 +87,7 @@ const BUILTIN_DELIVERED_SAMPLES: DeliveredSampleItem[] = [
     mediaType: 'IMAGE',
     mediaUrl: null,
     localSource: DELIVERED_SAMPLE_IMAGES.handmadeCard,
-    turnaround: '1-Day Express Crafting',
+    turnaround: 'Fastest Crafting',
     estimatedPrice: 'Est. ₹599 – ₹1,199',
     highlights: ['Printed personal photos', 'Handwritten wishes', 'Luxury wax-seal finish'],
     suggestedNote:
