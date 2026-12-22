@@ -549,9 +549,38 @@ export function CheckoutScreen({ navigation }: Props) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {/* Amazon-Style Checkout Progress Header */}
+        <View style={styles.progressBar}>
+          <View style={styles.progressStep}>
+            <View style={[styles.stepDot, styles.stepDotActive]}>
+              <Text style={styles.stepDotTextActive}>1</Text>
+            </View>
+            <Text style={styles.stepLabelActive}>Address</Text>
+          </View>
+          <View style={styles.stepLine} />
+          <View style={styles.progressStep}>
+            <View style={[styles.stepDot, styles.stepDotActive]}>
+              <Text style={styles.stepDotTextActive}>2</Text>
+            </View>
+            <Text style={styles.stepLabelActive}>Payment</Text>
+          </View>
+          <View style={styles.stepLine} />
+          <View style={styles.progressStep}>
+            <View style={styles.stepDot}>
+              <Text style={styles.stepDotText}>3</Text>
+            </View>
+            <Text style={styles.stepLabel}>Confirm</Text>
+          </View>
+        </View>
+
         <View style={styles.card}>
           <View style={styles.couponHeaderRow}>
-            <Text style={styles.cardTitle}>Delivery Address</Text>
+            <View style={styles.stepBadgeRow}>
+              <View style={styles.stepPill}>
+                <Text style={styles.stepPillText}>STEP 1</Text>
+              </View>
+              <Text style={styles.cardTitle}>Delivery Address</Text>
+            </View>
             {savedAddresses.length > 0 ? (
               <Text style={styles.savedHint}>Auto-filled from your account</Text>
             ) : null}
@@ -756,7 +785,12 @@ export function CheckoutScreen({ navigation }: Props) {
 
         <View style={styles.card}>
           <View style={styles.couponHeaderRow}>
-            <Text style={styles.cardTitle}>Promo / Spinner Coupon</Text>
+            <View style={styles.stepBadgeRow}>
+              <View style={styles.stepPill}>
+                <Text style={styles.stepPillText}>STEP 2</Text>
+              </View>
+              <Text style={styles.cardTitle}>Promo / Spinner Coupon</Text>
+            </View>
             <TouchableOpacity
               onPress={() => setSpinModalOpen(true)}
               style={styles.spinInlineBtn}
@@ -792,7 +826,12 @@ export function CheckoutScreen({ navigation }: Props) {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Payment Mode</Text>
+          <View style={styles.stepBadgeRow}>
+            <View style={styles.stepPill}>
+              <Text style={styles.stepPillText}>STEP 3</Text>
+            </View>
+            <Text style={styles.cardTitle}>Payment Mode</Text>
+          </View>
           <View style={styles.payRow}>
             {(['ONLINE', 'COD'] as const).map((mode) => (
               <TouchableOpacity
@@ -964,12 +1003,50 @@ const styles = StyleSheet.create({
   authBtnText: { color: COLORS.gold400, fontWeight: '800', fontSize: 13 },
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 16,
+    padding: 15,
     borderWidth: 1,
     borderColor: COLORS.navy100,
     gap: 10,
   },
+  progressBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.navy900,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+  },
+  progressStep: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stepDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.navy800,
+    borderWidth: 1,
+    borderColor: COLORS.navy700,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepDotActive: { backgroundColor: COLORS.gold500, borderColor: COLORS.gold400 },
+  stepDotText: { fontSize: 11, fontWeight: '800', color: COLORS.navy100 },
+  stepDotTextActive: { fontSize: 11, fontWeight: '900', color: COLORS.navy950 },
+  stepLabel: { fontSize: 11, fontWeight: '700', color: COLORS.navy100 },
+  stepLabelActive: { fontSize: 11, fontWeight: '800', color: COLORS.gold400 },
+  stepLine: { flex: 1, height: 1, backgroundColor: 'rgba(234, 179, 8, 0.35)', marginHorizontal: 8 },
+  stepBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepPill: {
+    backgroundColor: COLORS.gold50,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+  },
+  stepPillText: { fontSize: 9, fontWeight: '900', color: COLORS.gold700 },
   cardTitle: { fontSize: 15, fontWeight: '800', color: COLORS.navy900 },
   input: {
     borderWidth: 1,

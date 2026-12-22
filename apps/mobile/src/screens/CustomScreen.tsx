@@ -113,7 +113,7 @@ export function CustomScreen({ navigation, route }: Props) {
   const [partySelectedMap, setPartySelectedMap] = useState<Record<string, SelectedHamperEntry>>({});
   const [recipient, setRecipient] = useState('Wife / Anniversary Surprise');
   const [customRecipient, setCustomRecipient] = useState('');
-  const [targetDateLabel, setTargetDateLabel] = useState('Tomorrow (1-Day Express)');
+  const [targetDateLabel, setTargetDateLabel] = useState('Tomorrow (Fastest Express)');
   const [cardMessage, setCardMessage] = useState('');
   const [includeHamperWrap, setIncludeHamperWrap] = useState(true);
   const [includeResin, setIncludeResin] = useState(true);
@@ -135,6 +135,7 @@ export function CustomScreen({ navigation, route }: Props) {
 
   // Event setup state
   const [eventType, setEventType] = useState('Birthday Party');
+  const [customEventType, setCustomEventType] = useState('');
   const [eventDate, setEventDate] = useState(() => getLocalIsoDate(1));
   const [eventTime, setEventTime] = useState('5:00 PM');
   const [setupTier, setSetupTier] = useState<DecorSetupTierId>('basic');
@@ -160,6 +161,7 @@ export function CustomScreen({ navigation, route }: Props) {
       setConfirmedOrderNumber(null);
       setQuoteError(null);
       setVenue('Nanded City');
+      setCustomEventType('');
       setDecorNotes('');
       setPartyError(null);
       setCardMessage('');
@@ -463,7 +465,7 @@ export function CustomScreen({ navigation, route }: Props) {
         giftWrapFee: isPrimaryBoxLine && includeHamperWrap ? unitWrapFee : undefined,
         giftMessage: isPrimaryBoxLine
           ? `[Custom Hamper · ${effectiveRecipient} · ${targetDateLabel}${
-              includeResin ? ' · 1-Day Resin/Handmade Pre-Book' : ''
+              includeResin ? ' · Fastest Resin/Handmade Pre-Book' : ''
             }] ${cardMessage.trim()}`
           : undefined,
         customNameText:
@@ -661,12 +663,19 @@ export function CustomScreen({ navigation, route }: Props) {
     return DECOR_SETUP_TIERS.find((t) => t.id === setupTier) ?? DECOR_SETUP_TIERS[0];
   }
 
+  function getEffectiveEventType() {
+    return eventType === 'Other' && customEventType.trim()
+      ? customEventType.trim()
+      : eventType;
+  }
+
   function handlePartyWhatsAppQuote() {
     const tierObj = getPartyTierObj();
     const arrivalWindow = formatArrivalWindow(eventTime);
+    const activeEventLabel = getEffectiveEventType();
     const cleanVenue = venue.trim() || 'Nanded';
     const notePart = decorNotes.trim() ? ` Theme notes: ${decorNotes.trim()}.` : '';
-    const text = `Hi GiftSolutionOnline, I want ${eventType} decoration setup (${tierObj.name}) on ${eventDate} at ${eventTime} (Arrival: ${arrivalWindow}, Venue: ${cleanVenue}).${notePart} Please confirm setup charges.`;
+    const text = `Hi GiftSolutionOnline, I want ${activeEventLabel} decoration setup (${tierObj.name}) on ${eventDate} at ${eventTime} (Arrival: ${arrivalWindow}, Venue: ${cleanVenue}).${notePart} Please confirm setup charges.`;
     const digits = supportPhone ? supportPhone.replace(/\D/g, '').slice(-10) : '';
     const waBase = /^[6-9]\d{9}$/.test(digits) ? `https://wa.me/91${digits}` : 'https://wa.me/';
     void Linking.openURL(`${waBase}?text=${encodeURIComponent(text)}`);
@@ -690,7 +699,8 @@ export function CustomScreen({ navigation, route }: Props) {
     }
     const tierObj = getPartyTierObj();
     const arrivalWindow = formatArrivalWindow(eventTime);
-    const fullSetupNote = `[3-4 Hr Party Decor Setup] Event: ${eventType} | Package: ${tierObj.name} | Event: ${eventDate} ${eventTime} (Arrive ${arrivalWindow}) | Venue: ${venue.trim()}${
+    const activeEventLabel = getEffectiveEventType();
+    const fullSetupNote = `[3-4 Hr Party Decor Setup] Event: ${activeEventLabel} | Package: ${tierObj.name} | Event: ${eventDate} ${eventTime} (Arrive ${arrivalWindow}) | Venue: ${venue.trim()}${
       decorNotes.trim() ? ` | Theme: ${decorNotes.trim()}` : ''
     }`;
 
@@ -870,7 +880,7 @@ export function CustomScreen({ navigation, route }: Props) {
 
       {mode === 'party' ? (
         <EventSetupFooterActions
-          eventType={eventType}
+          eventType={getEffectiveEventType()}
           eventDate={eventDate}
           eventTime={eventTime}
           venue={venue}
@@ -969,6 +979,8 @@ export function CustomScreen({ navigation, route }: Props) {
                 <EventSetupStepOneCard
                   eventType={eventType}
                   onChangeEventType={setEventType}
+                  customEventType={customEventType}
+                  onChangeCustomEventType={setCustomEventType}
                   venue={venue}
                   onChangeVenue={(val) => {
                     setPartyError(null);

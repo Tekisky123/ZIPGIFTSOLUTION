@@ -415,7 +415,7 @@ export function AddressLocationPicker({
     if (NANDED_EXPRESS_PINS.has(cleanPin) || cityLower.includes('nanded')) {
       return {
         tone: 'express' as const,
-        text: `1-Day Nanded Express Eligible (${cleanPin}) · COD & UPI Ready`,
+        text: `Fastest Nanded Delivery Eligible (${cleanPin}) · COD & UPI Ready`,
       };
     }
     return {

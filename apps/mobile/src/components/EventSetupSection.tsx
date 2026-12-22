@@ -13,6 +13,7 @@ export const EVENT_TYPE_OPTIONS = [
   'Baby Shower Celebration',
   'Opening Ceremony Event',
   'Small Home Function',
+  'Other',
 ] as const;
 
 export const DECOR_SETUP_TIERS = [
@@ -193,6 +194,8 @@ export function EventSetupStepBar({
 interface StepOneProps {
   eventType: string;
   onChangeEventType: (val: string) => void;
+  customEventType?: string;
+  onChangeCustomEventType?: (val: string) => void;
   venue: string;
   onChangeVenue: (val: string) => void;
   eventDate: string;
@@ -209,6 +212,8 @@ interface StepOneProps {
 export function EventSetupStepOneCard({
   eventType,
   onChangeEventType,
+  customEventType = '',
+  onChangeCustomEventType,
   venue,
   onChangeVenue,
   eventDate,
@@ -262,6 +267,14 @@ export function EventSetupStepOneCard({
             );
           })}
         </View>
+        {eventType === 'Other' && onChangeCustomEventType ? (
+          <TextInput
+            placeholder="Specify event type (e.g. Engagement, Naming Ceremony, Farewell)"
+            value={customEventType}
+            onChangeText={onChangeCustomEventType}
+            style={styles.input}
+          />
+        ) : null}
       </View>
 
       <View style={styles.fieldGroup}>

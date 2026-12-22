@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
@@ -15,11 +17,15 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AiGiftStudioSection } from '../components/AiGiftStudioSection';
+import { type PromoBannerSlide } from '../components/AnimatedPromoBannerScene';
+import { AnimatedPromoCarousel } from '../components/AnimatedPromoCarousel';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import { DELIVERED_SAMPLE_IMAGES, DEPARTMENT_IMAGES, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
 import { useMobileCartStore } from '../stores/cart-store';
+import { useMobileWishlistStore } from '../stores/wishlist-store';
 import { COLORS } from '../theme/colors';
 import {
   getProductAvailableQty,
@@ -32,49 +38,64 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-const HERO_SLIDES = [
+const HERO_SLIDES: PromoBannerSlide[] = [
   {
+    id: 'gift-sale',
+    scene: 'gift-sale',
     badge: 'MEGA GIFT SALE · UP TO 25% OFF',
     title: 'Festive & Surprise Gift Sale',
-    subtitle: 'Luxury hampers, crystal keepsakes, watches & perfumes delivered in 1 day.',
+    subtitle: 'Luxury hampers, crystal keepsakes, watches & perfumes with fastest delivery.',
     ctaLabel: 'Grab Sale Deals',
-    target: 'shop' as const,
+    highlightTag: '25% OFF',
+    target: 'shop',
     image: HERO_BANNER_IMAGES.megaSale,
   },
   {
+    id: 'photo-quote',
+    scene: 'photo-quote',
     badge: 'CUSTOM PHOTO QUOTE · FREE ESTIMATE',
     title: 'Upload Any Gift Photo or Reel',
     subtitle:
       'Share a photo of the hamper or gift you like — we craft it & send your price estimate.',
     ctaLabel: 'Get Photo Quote',
-    target: 'quote' as const,
+    highlightTag: 'FREE QUOTE',
+    target: 'quote',
     image: DELIVERED_SAMPLE_IMAGES.resinArt,
   },
   {
-    badge: '1-DAY EXPRESS · NANDED',
+    id: 'custom-hamper',
+    scene: 'custom-hamper',
+    badge: 'FASTEST DELIVERY · NANDED',
     title: 'Custom Gift Hampers & Resin Art',
-    subtitle: 'Combine multiple gifts, upload Instagram/photo inspiration & pre-book 1-day dispatch.',
+    subtitle: 'Combine multiple gifts, upload Instagram/photo inspiration & pre-book fastest dispatch.',
     ctaLabel: 'Build Custom Hamper',
-    target: 'hamper' as const,
+    highlightTag: 'MIX & WRAP',
+    target: 'hamper',
     image: HERO_BANNER_IMAGES.customHamper,
   },
   {
+    id: 'event-setup',
+    scene: 'event-setup',
     badge: '3–4 HR VENUE SETUP · NANDED',
     title: 'Birthday & Event Party Decoration',
     subtitle: 'Our team arrives 3–4 hours prior to set up balloons, lights & backdrop curtains.',
     ctaLabel: 'Book Event Setup',
-    target: 'party' as const,
+    highlightTag: 'FROM ₹499',
+    target: 'party',
     image: HERO_BANNER_IMAGES.partySetup,
   },
   {
+    id: 'surprise-express',
+    scene: 'surprise-express',
     badge: 'SURPRISE SPECIALISTS',
     title: 'Surprise Gifts Delivered Right on Time',
     subtitle: 'Curated surprises with handwritten notes & instant WhatsApp/SMS tracking.',
     ctaLabel: 'Explore Gifts',
-    target: 'shop' as const,
+    highlightTag: 'FASTEST',
+    target: 'shop',
     image: HERO_BANNER_IMAGES.surpriseGifts,
   },
-] as const;
+];
 
 const SALE_DEALS = [
   { tag: 'FLASH SALE', text: 'Up to 25% OFF on Luxury Hampers & Perfumes', target: 'shop' as const },
@@ -84,8 +105,35 @@ const SALE_DEALS = [
     target: 'quote' as const,
   },
   { tag: 'COMBO OFFER', text: 'Flat ₹49 Hamper Wrap + Greeting Card on Combos', target: 'hamper' as const },
-  { tag: 'FREE DELIVERY', text: '1-Day Nanded Dispatch & Free Delivery Above ₹999', target: 'shop' as const },
+  { tag: 'FREE DELIVERY', text: 'Fastest Nanded Dispatch & Free Delivery Above ₹999', target: 'shop' as const },
   { tag: 'PARTY SPECIAL', text: '3–4 Hr Venue Balloon Setup Starting ~₹499', target: 'party' as const },
+] as const;
+
+const CURATED_QUADS = [
+  {
+    title: 'Festive & Top Deals',
+    sub: 'Up to 25% OFF',
+    target: 'shop' as const,
+    image: HERO_BANNER_IMAGES.megaSale,
+  },
+  {
+    title: 'Custom Hampers',
+    sub: 'Combine & Wrap',
+    target: 'hamper' as const,
+    image: HERO_BANNER_IMAGES.customHamper,
+  },
+  {
+    title: 'Photo Quotes',
+    sub: 'Free Studio Estimate',
+    target: 'quote' as const,
+    image: DELIVERED_SAMPLE_IMAGES.resinArt,
+  },
+  {
+    title: 'Event Setup',
+    sub: '3–4 Hr Venue Team',
+    target: 'party' as const,
+    image: HERO_BANNER_IMAGES.partySetup,
+  },
 ] as const;
 
 const FOCUSED_SLUGS = new Set([
@@ -95,10 +143,17 @@ const FOCUSED_SLUGS = new Set([
 ]);
 
 export function HomeScreen({ navigation }: Props) {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 880;
   const user = useMobileAuthStore((s) => s.user);
   const appliedCouponCode = useMobileCartStore((s) => s.appliedCouponCode);
   const setSpinModalOpen = useMobileCartStore((s) => s.setSpinModalOpen);
-  const [activeHero, setActiveHero] = useState(0);
+  const wishlistIds = useMobileWishlistStore((s) => s.variantIds);
+  const toggleWishlist = useMobileWishlistStore((s) => s.toggle);
+
+  const [homeSearch, setHomeSearch] = useState('');
+  const [bannerVisible, setBannerVisible] = useState(true);
+  const [bannerBounds, setBannerBounds] = useState({ y: 0, height: 220 });
   const [activeSale, setActiveSale] = useState(0);
   const [categories, setCategories] = useState<MobileCategory[]>([]);
   const [products, setProducts] = useState<MobileProduct[]>([]);
@@ -131,20 +186,12 @@ export function HomeScreen({ navigation }: Props) {
   }, [loadData]);
 
   useEffect(() => {
-    const heroTimer = setInterval(() => {
-      setActiveHero((p) => (p + 1) % HERO_SLIDES.length);
-    }, 7500);
-    return () => clearInterval(heroTimer);
-  }, []);
-
-  useEffect(() => {
     const saleTimer = setInterval(() => {
       setActiveSale((p) => (p + 1) % SALE_DEALS.length);
     }, 6000);
     return () => clearInterval(saleTimer);
   }, []);
 
-  const slide = HERO_SLIDES[activeHero] ?? HERO_SLIDES[0];
   const sale = SALE_DEALS[activeSale] ?? SALE_DEALS[0];
 
   const mainCategories = categories
@@ -177,42 +224,109 @@ export function HomeScreen({ navigation }: Props) {
     }
   }
 
+  function handleSearchSubmit() {
+    const q = homeSearch.trim();
+    navigation.navigate('ShopTab', q ? { search: q } : undefined);
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <View style={styles.logoBadge}>
-            <Text style={styles.logoBadgeText}>GS</Text>
+      {/* Amazon-Inspired Sticky Navy Brand + Search Header */}
+      <View style={styles.headerShell}>
+        <View style={styles.headerTopRow}>
+          <View style={styles.brandRow}>
+            <View style={styles.logoBadge}>
+              <Text style={styles.logoBadgeText}>GS</Text>
+            </View>
+            <View>
+              <Text style={styles.brandTitle}>
+                GiftSolution<Text style={styles.brandAccent}>Online</Text>
+              </Text>
+              <Text style={styles.brandSubtitle}>Nanded Flagship · Fastest Delivery</Text>
+            </View>
           </View>
-          <View>
-            <Text style={styles.brandTitle}>
-              GiftSolution<Text style={styles.brandAccent}>Online</Text>
-            </Text>
-            <Text style={styles.brandSubtitle}>Nanded Flagship · 1-Day Delivery</Text>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Wishlist')}
+              style={styles.iconBtn}
+              accessibilityLabel="Wishlist"
+            >
+              <Ionicons name="heart" size={18} color={COLORS.gold400} />
+              {wishlistIds.length > 0 ? (
+                <View style={styles.wishCountDot}>
+                  <Text style={styles.wishCountText}>
+                    {wishlistIds.length > 9 ? '9+' : wishlistIds.length}
+                  </Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => navigation.navigate(user ? 'Orders' : 'Auth', undefined)}
+              style={styles.userPill}
+            >
+              <Text style={styles.userPillText}>
+                {user ? `Hi, ${user.fullName.split(' ')[0]}` : 'Sign In'}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
-        <View style={styles.headerActions}>
+
+        <View style={styles.searchBar}>
+          <Ionicons name="search" size={17} color={COLORS.slate500} />
+          <TextInput
+            value={homeSearch}
+            onChangeText={setHomeSearch}
+            onSubmitEditing={handleSearchSubmit}
+            returnKeyType="search"
+            placeholder="Search GiftSolutionOnline (hampers, teddy, watches...)"
+            style={[
+              styles.searchInput,
+              Platform.OS === 'web' && ({ outlineWidth: 0, outlineStyle: 'none' } as never),
+            ]}
+          />
+          {homeSearch.length > 0 ? (
+            <TouchableOpacity onPress={() => setHomeSearch('')}>
+              <Ionicons name="close-circle" size={17} color={COLORS.slate400} />
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
-            onPress={() => navigation.navigate('Wishlist')}
-            style={styles.iconBtn}
-            accessibilityLabel="Wishlist"
+            onPress={handleSearchSubmit}
+            style={styles.searchGoBtn}
+            accessibilityLabel="Search gifts"
           >
-            <Ionicons name="heart" size={18} color={COLORS.gold400} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => navigation.navigate(user ? 'Orders' : 'Auth', undefined)}
-            style={styles.userPill}
-          >
-            <Text style={styles.userPillText}>
-              {user ? user.fullName.split(' ')[0] : 'Sign In'}
-            </Text>
+            <Ionicons name="arrow-forward" size={15} color={COLORS.navy950} />
           </TouchableOpacity>
         </View>
       </View>
 
+      {/* Delivery Location Sub-Bar */}
+      <TouchableOpacity
+        activeOpacity={0.9}
+        onPress={() => navigation.navigate(user ? 'SavedAddresses' : 'ShopTab', undefined)}
+        style={styles.locationBar}
+      >
+        <Ionicons name="location-outline" size={15} color={COLORS.gold400} />
+        <Text style={styles.locationText} numberOfLines={1}>
+          Delivering to <Text style={styles.locationBold}>Nanded 431601</Text> · Fastest Delivery ·
+          Free above ₹999
+        </Text>
+        <Ionicons name="chevron-forward" size={14} color={COLORS.navy100} />
+      </TouchableOpacity>
+
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isWide && styles.scrollContentWide]}
+        scrollEventThrottle={64}
+        onScroll={(e) => {
+          const scrollY = e.nativeEvent.contentOffset.y;
+          const viewportH = e.nativeEvent.layoutMeasurement.height;
+          const top = bannerBounds.y;
+          const bottom = bannerBounds.y + bannerBounds.height;
+          const isVisible = bottom > scrollY + 24 && top < scrollY + viewportH - 24;
+          if (isVisible !== bannerVisible) {
+            setBannerVisible(isVisible);
+          }
+        }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -241,31 +355,67 @@ export function HomeScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        <View style={styles.heroCard}>
-          <Image source={slide.image} style={styles.heroBg} resizeMode="cover" />
-          <View style={styles.heroOverlay}>
-            <View style={styles.heroBadge}>
-              <Text style={styles.heroBadgeText}>{slide.badge}</Text>
-            </View>
-            <Text style={styles.heroTitle}>{slide.title}</Text>
-            <Text style={styles.heroSubtitle}>{slide.subtitle}</Text>
-            <View style={styles.heroCtaRow}>
-              <TouchableOpacity onPress={() => openAction(slide.target)} style={styles.heroBtn}>
-                <Text style={styles.heroBtnText}>{slide.ctaLabel} →</Text>
-              </TouchableOpacity>
-              <View style={styles.dotsRow}>
-                {HERO_SLIDES.map((s, idx) => (
-                  <TouchableOpacity
-                    key={s.badge}
-                    onPress={() => setActiveHero(idx)}
-                    style={[styles.dot, idx === activeHero && styles.dotActive]}
-                  />
-                ))}
+        {/* Amazon-Style Horizontal Category Stories Rail */}
+        {mainCategories.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.storyRail}
+          >
+            <TouchableOpacity
+              onPress={() => navigation.navigate('ShopTab', undefined)}
+              style={styles.storyItem}
+            >
+              <View style={[styles.storyCircle, styles.storyAllCircle]}>
+                <Ionicons name="grid" size={22} color={COLORS.gold400} />
               </View>
-            </View>
-          </View>
+              <Text style={styles.storyLabel} numberOfLines={2}>
+                All Gifts
+              </Text>
+            </TouchableOpacity>
+            {mainCategories.slice(0, 12).map((cat) => {
+              const localImg = DEPARTMENT_IMAGES[cat.slug];
+              const remoteImg = resolveMediaUrl(cat.imageUrl);
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  onPress={() => navigation.navigate('ShopTab', { categoryId: cat.id })}
+                  style={styles.storyItem}
+                >
+                  <View style={styles.storyCircle}>
+                    {localImg ? (
+                      <Image source={localImg} style={styles.storyImg} resizeMode="cover" />
+                    ) : remoteImg ? (
+                      <Image source={{ uri: remoteImg }} style={styles.storyImg} resizeMode="cover" />
+                    ) : (
+                      <Ionicons name="gift-outline" size={22} color={COLORS.navy700} />
+                    )}
+                  </View>
+                  <Text style={styles.storyLabel} numberOfLines={2}>
+                    {cat.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        {/* Amazon-Style Animated Promotional Banner Carousel */}
+        <View
+          onLayout={(e) => {
+            const { y, height } = e.nativeEvent.layout;
+            setBannerBounds({ y, height });
+          }}
+        >
+          <AnimatedPromoCarousel
+            slides={HERO_SLIDES}
+            isVisibleInViewport={bannerVisible}
+            onSelectTarget={openAction}
+            height={isWide ? 242 : 216}
+          />
         </View>
 
+        {/* Live Deals Ticker */}
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={() => openAction(sale.target)}
@@ -280,41 +430,95 @@ export function HomeScreen({ navigation }: Props) {
           <Ionicons name="chevron-forward" size={16} color={COLORS.gold400} />
         </TouchableOpacity>
 
+        {/* 4-Tile Service Shortcuts */}
         <View style={styles.quickGrid}>
           <TouchableOpacity onPress={() => openAction('hamper')} style={styles.quickTile}>
-            <Ionicons name="gift-outline" size={20} color={COLORS.gold600} />
-            <Text style={styles.quickTileTitle}>Custom Hamper</Text>
-            <Text style={styles.quickTileSub}>Resin · Photo Upload</Text>
+            <View style={styles.quickIconCircle}>
+              <Ionicons name="gift-outline" size={19} color={COLORS.navy900} />
+            </View>
+            <Text style={styles.quickTileTitle} numberOfLines={1}>
+              Custom Hamper
+            </Text>
+            <Text style={styles.quickTileSub} numberOfLines={1}>
+              Mix &amp; Wrap
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => openAction('party')} style={styles.quickTile}>
-            <Ionicons name="sparkles-outline" size={20} color={COLORS.gold600} />
-            <Text style={styles.quickTileTitle}>Event Setup</Text>
-            <Text style={styles.quickTileSub}>3–4 Hr Venue Team</Text>
+            <View style={styles.quickIconCircle}>
+              <Ionicons name="sparkles-outline" size={19} color={COLORS.navy900} />
+            </View>
+            <Text style={styles.quickTileTitle} numberOfLines={1}>
+              Event Setup
+            </Text>
+            <Text style={styles.quickTileSub} numberOfLines={1}>
+              3–4 Hr Team
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate(user ? 'Orders' : 'TrackOrder')}
             style={styles.quickTile}
           >
-            <Ionicons
-              name={user ? 'receipt-outline' : 'location-outline'}
-              size={20}
-              color={COLORS.gold600}
-            />
-            <Text style={styles.quickTileTitle}>{user ? 'My Orders' : 'Track Order'}</Text>
-            <Text style={styles.quickTileSub}>
-              {user ? 'Status & GST Bills' : 'WhatsApp & SMS Live'}
+            <View style={styles.quickIconCircle}>
+              <Ionicons
+                name={user ? 'receipt-outline' : 'location-outline'}
+                size={19}
+                color={COLORS.navy900}
+              />
+            </View>
+            <Text style={styles.quickTileTitle} numberOfLines={1}>
+              {user ? 'My Orders' : 'Track Order'}
+            </Text>
+            <Text style={styles.quickTileSub} numberOfLines={1}>
+              {user ? 'Status & Bills' : 'Live Updates'}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => setSpinModalOpen(true)}
             style={[styles.quickTile, styles.spinQuickTile]}
           >
-            <Ionicons name="gift" size={20} color={COLORS.gold400} />
-            <Text style={[styles.quickTileTitle, { color: COLORS.white }]}>Spin &amp; Win</Text>
-            <Text style={[styles.quickTileSub, { color: COLORS.gold400 }]}>
+            <View style={[styles.quickIconCircle, { backgroundColor: COLORS.gold500 }]}>
+              <Ionicons name="trophy-outline" size={18} color={COLORS.navy950} />
+            </View>
+            <Text style={[styles.quickTileTitle, { color: COLORS.white }]} numberOfLines={1}>
+              Spin &amp; Win
+            </Text>
+            <Text style={[styles.quickTileSub, { color: COLORS.gold400 }]} numberOfLines={1}>
               {appliedCouponCode ? appliedCouponCode : 'Win Coupon'}
             </Text>
           </TouchableOpacity>
+        </View>
+
+        {/* Amazon-Style 2x2 Curated Gift Showcase */}
+        <View style={styles.quadSectionCard}>
+          <View style={styles.quadHeader}>
+            <View>
+              <Text style={styles.eyebrow}>CURATED FOR EVERY OCCASION</Text>
+              <Text style={styles.quadTitle}>Shop Studio &amp; Gift Studios</Text>
+            </View>
+            <TouchableOpacity onPress={() => navigation.navigate('ShopTab', undefined)}>
+              <Text style={styles.linkText}>Explore all →</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.quadGrid}>
+            {CURATED_QUADS.map((tile) => (
+              <TouchableOpacity
+                key={tile.title}
+                activeOpacity={0.9}
+                onPress={() => openAction(tile.target)}
+                style={[styles.quadTile, isWide && { width: '23.8%' }]}
+              >
+                <View style={styles.quadImgBox}>
+                  <Image source={tile.image} style={styles.quadImg} resizeMode="cover" />
+                </View>
+                <Text style={styles.quadTileTitle} numberOfLines={1}>
+                  {tile.title}
+                </Text>
+                <Text style={styles.quadTileSub} numberOfLines={1}>
+                  {tile.sub}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
         {/* Attractive Photo Quotes Spotlight */}
@@ -330,7 +534,8 @@ export function HomeScreen({ navigation }: Props) {
             <Text style={styles.photoQuoteEyebrow}>PHOTO QUOTES · FREE CUSTOM ESTIMATE</Text>
             <Text style={styles.photoQuoteTitle}>Share Any Gift Photo or Instagram Reel</Text>
             <Text style={styles.photoQuoteDesc}>
-              Upload a screenshot or video of a hamper you love — our designers craft it to match &amp; send your price estimate on WhatsApp.
+              Upload a screenshot or video of a hamper you love — our designers craft it to match
+              &amp; send your price estimate on WhatsApp.
             </Text>
             <View style={styles.photoQuoteCtaRow}>
               <View style={styles.photoQuoteBtn}>
@@ -340,6 +545,7 @@ export function HomeScreen({ navigation }: Props) {
           </View>
         </TouchableOpacity>
 
+        {/* Popular Gifts & Combos */}
         <View style={styles.sectionHeader}>
           <View>
             <Text style={styles.eyebrow}>IN STOCK &amp; READY TO SHIP</Text>
@@ -354,16 +560,18 @@ export function HomeScreen({ navigation }: Props) {
           <ActivityIndicator color={COLORS.navy900} style={{ marginVertical: 20 }} />
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalList}>
-            {displayProducts.slice(0, 6).map((p) => {
+            {displayProducts.slice(0, 8).map((p) => {
               const v = p.variants?.[0];
               if (!v) return null;
               const price = Number(v.discountPrice ?? v.sellingPrice);
               const mrp = Number(v.mrp);
               const discountPct = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
               const imgUri = resolveMediaUrl(p.images?.[0]?.url);
+              const isFav = wishlistIds.includes(v.id);
               return (
                 <TouchableOpacity
                   key={p.id}
+                  activeOpacity={0.9}
                   onPress={() => navigation.navigate('ProductDetail', { slug: p.slug })}
                   style={styles.productCard}
                 >
@@ -378,6 +586,17 @@ export function HomeScreen({ navigation }: Props) {
                         <Text style={styles.discountText}>{discountPct}% OFF</Text>
                       </View>
                     ) : null}
+                    <TouchableOpacity
+                      onPress={() => void toggleWishlist(v.id)}
+                      style={styles.cardHeartBtn}
+                      accessibilityLabel={`Toggle wishlist for ${p.name}`}
+                    >
+                      <Ionicons
+                        name={isFav ? 'heart' : 'heart-outline'}
+                        size={15}
+                        color={isFav ? COLORS.rose700 : COLORS.navy900}
+                      />
+                    </TouchableOpacity>
                   </View>
                   <Text style={styles.productCat} numberOfLines={1}>
                     {p.category?.name ?? 'Gifts'}
@@ -389,6 +608,10 @@ export function HomeScreen({ navigation }: Props) {
                     <Text style={styles.priceText}>₹{price}</Text>
                     {mrp > price ? <Text style={styles.mrpText}>₹{mrp}</Text> : null}
                   </View>
+                  <View style={styles.deliveryBadgeRow}>
+                    <Ionicons name="flash" size={10} color={COLORS.emerald700} />
+                    <Text style={styles.deliveryBadgeText}>Fastest Delivery</Text>
+                  </View>
                 </TouchableOpacity>
               );
             })}
@@ -399,6 +622,62 @@ export function HomeScreen({ navigation }: Props) {
           onOpenProduct={(slug) => navigation.navigate('ProductDetail', { slug })}
           onOpenCart={() => navigation.navigate('CartTab')}
         />
+
+        {/* Featured & Trending Gifts Grid */}
+        {displayProducts.length > 0 ? (
+          <View style={styles.featuredCard}>
+            <View style={styles.quadHeader}>
+              <View>
+                <Text style={styles.eyebrow}>TRENDING RIGHT NOW</Text>
+                <Text style={styles.quadTitle}>Featured Gifts</Text>
+              </View>
+              <TouchableOpacity onPress={() => navigation.navigate('ShopTab', undefined)}>
+                <Text style={styles.linkText}>Shop all →</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.featuredGrid}>
+              {(displayProducts.length >= 8
+                ? displayProducts.slice(4, 8)
+                : displayProducts.slice(0, 4)
+              ).map((p) => {
+                const v = p.variants?.[0];
+                if (!v) return null;
+                const price = Number(v.discountPrice ?? v.sellingPrice);
+                const mrp = Number(v.mrp);
+                const discountPct = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+                const imgUri = resolveMediaUrl(p.images?.[0]?.url);
+                return (
+                  <TouchableOpacity
+                    key={`feat-${p.id}`}
+                    activeOpacity={0.9}
+                    onPress={() => navigation.navigate('ProductDetail', { slug: p.slug })}
+                    style={[styles.featuredTile, isWide && { width: '23.8%' }]}
+                  >
+                    <View style={styles.featuredImgBox}>
+                      {imgUri ? (
+                        <Image source={{ uri: imgUri }} style={styles.quadImg} resizeMode="cover" />
+                      ) : (
+                        <Ionicons name="gift-outline" size={24} color={COLORS.navy700} />
+                      )}
+                      {discountPct > 0 ? (
+                        <View style={styles.discountPill}>
+                          <Text style={styles.discountText}>{discountPct}% OFF</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.featuredName} numberOfLines={2}>
+                      {p.name}
+                    </Text>
+                    <View style={styles.priceRow}>
+                      <Text style={styles.featuredPrice}>₹{price}</Text>
+                      {mrp > price ? <Text style={styles.mrpText}>₹{mrp}</Text> : null}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
 
         <TouchableOpacity
           activeOpacity={0.9}
@@ -422,6 +701,7 @@ export function HomeScreen({ navigation }: Props) {
           <Ionicons name="chevron-forward" size={16} color={COLORS.gold400} />
         </TouchableOpacity>
 
+        {/* Shop by Department */}
         <View style={styles.sectionHeader}>
           <View>
             <Text style={styles.eyebrow}>CULTURE, BULK &amp; COMPLETE STORE</Text>
@@ -441,7 +721,7 @@ export function HomeScreen({ navigation }: Props) {
               <TouchableOpacity
                 key={cat.id}
                 onPress={() => navigation.navigate('ShopTab', { categoryId: cat.id })}
-                style={styles.deptCard}
+                style={[styles.deptCard, isWide && { width: '32%' }]}
               >
                 <View style={styles.deptImgBox}>
                   {localImg ? (
@@ -494,20 +774,22 @@ export function HomeScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.navy900 },
-  header: {
+  headerShell: {
+    backgroundColor: COLORS.navy900,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
+    gap: 10,
+  },
+  headerTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: COLORS.navy900,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(234, 179, 8, 0.35)',
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logoBadge: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     backgroundColor: COLORS.navy950,
     borderWidth: 1,
@@ -515,32 +797,122 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoBadgeText: { color: COLORS.gold400, fontWeight: '800', fontSize: 14 },
+  logoBadgeText: { color: COLORS.gold400, fontWeight: '900', fontSize: 13 },
   brandTitle: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
   brandAccent: { color: COLORS.gold400 },
-  brandSubtitle: { color: COLORS.navy100, fontSize: 11 },
+  brandSubtitle: { color: COLORS.navy100, fontSize: 10 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: {
     padding: 7,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 10,
+    backgroundColor: COLORS.navy800,
+    borderWidth: 1,
+    borderColor: COLORS.navy700,
   },
+  wishCountDot: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.rose700,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  wishCountText: { color: COLORS.white, fontSize: 9, fontWeight: '900' },
   userPill: {
     backgroundColor: COLORS.gold500,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 999,
   },
   userPillText: { color: COLORS.navy950, fontWeight: '800', fontSize: 12 },
+
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    paddingLeft: 12,
+    paddingRight: 5,
+    borderWidth: 1,
+    borderColor: COLORS.gold500,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+    paddingVertical: 0,
+    fontSize: 13,
+    color: COLORS.navy900,
+  },
+  searchGoBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: COLORS.gold500,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  locationBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.navy800,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(234, 179, 8, 0.25)',
+  },
+  locationText: { flex: 1, color: COLORS.navy100, fontSize: 11 },
+  locationBold: { color: COLORS.white, fontWeight: '800' },
+
   scroll: { flex: 1, backgroundColor: COLORS.cream },
-  scrollContent: { padding: 16, paddingBottom: 32 },
+  scrollContent: { padding: 14, paddingBottom: 32, gap: 14 },
+  scrollContentWide: { width: '100%', maxWidth: 1120, alignSelf: 'center' },
+
+  storyRail: {
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: COLORS.navy100,
+    gap: 12,
+  },
+  storyItem: { width: 68, alignItems: 'center', gap: 5 },
+  storyCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: COLORS.navy50,
+    borderWidth: 1.5,
+    borderColor: COLORS.gold500,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storyAllCircle: { backgroundColor: COLORS.navy900, borderColor: COLORS.gold400 },
+  storyImg: { width: '100%', height: '100%' },
+  storyLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.navy900,
+    textAlign: 'center',
+    lineHeight: 13,
+  },
+
   errorBanner: {
     backgroundColor: COLORS.rose50,
     borderWidth: 1,
     borderColor: COLORS.rose700,
     borderRadius: 14,
     padding: 12,
-    marginBottom: 12,
     gap: 6,
   },
   errorTitle: { fontSize: 13, fontWeight: '800', color: COLORS.rose700 },
@@ -561,51 +933,48 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   settingsText: { color: COLORS.navy900, fontSize: 11, fontWeight: '700' },
-  heroCard: {
-    height: 196,
-    borderRadius: 20,
-    overflow: 'hidden',
-    backgroundColor: COLORS.navy950,
+
+  featuredCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(234,179,8,0.45)',
+    borderColor: COLORS.navy100,
+    gap: 12,
   },
-  heroBg: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: '100%', height: '100%' },
-  heroOverlay: {
-    flex: 1,
-    justifyContent: 'space-between',
-    padding: 16,
-    backgroundColor: 'rgba(7, 19, 39, 0.68)',
-  },
-  heroBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(234,179,8,0.2)',
-    borderColor: COLORS.gold400,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  heroBadgeText: { color: COLORS.gold400, fontSize: 10, fontWeight: '800' },
-  heroTitle: { color: COLORS.white, fontSize: 22, fontWeight: '800', marginTop: 6 },
-  heroSubtitle: { color: COLORS.slate100, fontSize: 12, lineHeight: 17 },
-  heroCtaRow: {
+  featuredGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    marginTop: 8,
+    gap: 10,
   },
-  heroBtn: {
-    backgroundColor: COLORS.gold500,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 10,
+  featuredTile: {
+    width: '48.2%',
+    backgroundColor: COLORS.cream,
+    borderRadius: 12,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: COLORS.slate200,
+    gap: 4,
   },
-  heroBtnText: { color: COLORS.navy950, fontSize: 12, fontWeight: '800' },
-  dotsRow: { flexDirection: 'row', gap: 6 },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.35)' },
-  dotActive: { width: 18, backgroundColor: COLORS.gold400 },
+  featuredImgBox: {
+    height: 104,
+    borderRadius: 9,
+    overflow: 'hidden',
+    backgroundColor: COLORS.navy50,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featuredName: {
+    color: COLORS.navy900,
+    fontSize: 12,
+    fontWeight: '700',
+    minHeight: 32,
+    marginTop: 2,
+  },
+  featuredPrice: { color: COLORS.navy900, fontSize: 14, fontWeight: '900' },
+
   saleStrip: {
-    marginTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -614,7 +983,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(234,179,8,0.5)',
+    borderColor: 'rgba(234,179,8,0.45)',
   },
   saleTag: {
     backgroundColor: COLORS.gold500,
@@ -624,7 +993,8 @@ const styles = StyleSheet.create({
   },
   saleTagText: { color: COLORS.navy950, fontSize: 10, fontWeight: '900' },
   saleHeadline: { flex: 1, color: COLORS.gold100, fontSize: 12, fontWeight: '600' },
-  quickGrid: { flexDirection: 'row', gap: 8, marginTop: 14 },
+
+  quickGrid: { flexDirection: 'row', gap: 8 },
   quickTile: {
     flex: 1,
     backgroundColor: COLORS.white,
@@ -632,15 +1002,66 @@ const styles = StyleSheet.create({
     padding: 10,
     borderWidth: 1,
     borderColor: COLORS.navy100,
+    alignItems: 'flex-start',
   },
-  quickTileTitle: { color: COLORS.navy900, fontWeight: '700', fontSize: 12, marginTop: 6 },
-  quickTileSub: { color: COLORS.slate500, fontSize: 10, marginTop: 2 },
+  quickIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.gold50,
+    borderWidth: 1,
+    borderColor: COLORS.gold100,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickTileTitle: { color: COLORS.navy900, fontWeight: '800', fontSize: 11, marginTop: 7 },
+  quickTileSub: { color: COLORS.slate500, fontSize: 10, marginTop: 1 },
   spinQuickTile: {
     backgroundColor: COLORS.navy900,
     borderColor: COLORS.gold500,
   },
+
+  quadSectionCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.navy100,
+    gap: 12,
+  },
+  quadHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  quadTitle: { color: COLORS.navy900, fontSize: 16, fontWeight: '800', marginTop: 2 },
+  quadGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  quadTile: {
+    width: '48.2%',
+    backgroundColor: COLORS.cream,
+    borderRadius: 12,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: COLORS.slate200,
+    gap: 4,
+  },
+  quadImgBox: {
+    height: 82,
+    borderRadius: 9,
+    overflow: 'hidden',
+    backgroundColor: COLORS.navy900,
+  },
+  quadImg: { width: '100%', height: '100%' },
+  quadTileTitle: { color: COLORS.navy900, fontSize: 12, fontWeight: '800', marginTop: 2 },
+  quadTileSub: { color: COLORS.gold700, fontSize: 10, fontWeight: '700' },
+
   photoQuoteCard: {
-    marginTop: 14,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
@@ -665,67 +1086,30 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.7,
   },
-  photoQuoteTitle: {
-    color: COLORS.white,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  photoQuoteDesc: {
-    color: COLORS.slate200,
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  photoQuoteCtaRow: {
-    flexDirection: 'row',
-    marginTop: 6,
-  },
+  photoQuoteTitle: { color: COLORS.white, fontSize: 14, fontWeight: '800' },
+  photoQuoteDesc: { color: COLORS.slate200, fontSize: 11, lineHeight: 16 },
+  photoQuoteCtaRow: { flexDirection: 'row', marginTop: 6 },
   photoQuoteBtn: {
     backgroundColor: COLORS.gold500,
     borderRadius: 9,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  photoQuoteBtnText: {
-    color: COLORS.navy950,
-    fontSize: 11,
-    fontWeight: '900',
-  },
-  offersCard: {
-    marginTop: 14,
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: COLORS.gold500,
-  },
-  offersHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  offersTitle: { color: COLORS.navy900, fontSize: 15, fontWeight: '800', marginTop: 1 },
-  offersSub: { color: COLORS.slate500, fontSize: 11, marginTop: 2 },
-  spinSmallBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  spinSmallBtnText: { color: COLORS.gold400, fontSize: 11, fontWeight: '800' },
+  photoQuoteBtnText: { color: COLORS.navy950, fontSize: 11, fontWeight: '900' },
+
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    marginTop: 22,
-    marginBottom: 10,
+    marginTop: 6,
   },
   eyebrow: { color: COLORS.gold600, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
   sectionTitle: { color: COLORS.navy900, fontSize: 18, fontWeight: '800', marginTop: 2 },
-  linkText: { color: COLORS.gold600, fontSize: 12, fontWeight: '700' },
+  linkText: { color: COLORS.gold700, fontSize: 12, fontWeight: '800' },
+
   horizontalList: { marginHorizontal: -4 },
   productCard: {
-    width: 158,
+    width: 168,
     backgroundColor: COLORS.white,
     borderRadius: 16,
     padding: 10,
@@ -734,7 +1118,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.navy100,
   },
   productImgWrap: {
-    height: 112,
+    height: 126,
     borderRadius: 12,
     backgroundColor: COLORS.navy50,
     overflow: 'hidden',
@@ -742,25 +1126,53 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   productImg: { width: '100%', height: '100%' },
-  placeholderCat: { color: COLORS.navy800, fontSize: 11, fontWeight: '600', textAlign: 'center', padding: 8 },
+  placeholderCat: {
+    color: COLORS.navy800,
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
+    padding: 8,
+  },
   discountPill: {
     position: 'absolute',
     top: 6,
     left: 6,
-    backgroundColor: COLORS.gold500,
-    paddingHorizontal: 6,
+    backgroundColor: COLORS.rose700,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: 6,
   },
-  discountText: { color: COLORS.navy950, fontSize: 9, fontWeight: '900' },
+  discountText: { color: COLORS.white, fontSize: 9, fontWeight: '900' },
+  cardHeartBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 999,
+    padding: 5,
+  },
   productCat: { color: COLORS.slate500, fontSize: 10, marginTop: 8 },
-  productName: { color: COLORS.navy900, fontSize: 13, fontWeight: '700', marginTop: 2, minHeight: 34 },
-  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 6 },
-  priceText: { color: COLORS.navy900, fontSize: 14, fontWeight: '800' },
+  productName: {
+    color: COLORS.navy900,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 2,
+    minHeight: 34,
+  },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 5 },
+  priceText: { color: COLORS.navy900, fontSize: 16, fontWeight: '900' },
   mrpText: { color: COLORS.slate400, fontSize: 11, textDecorationLine: 'line-through' },
-  deptGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  deliveryBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 4,
+  },
+  deliveryBadgeText: { color: COLORS.emerald700, fontSize: 10, fontWeight: '700' },
+
+  deptGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
   deptCard: {
-    width: '48%',
+    width: '48.2%',
     backgroundColor: COLORS.white,
     borderRadius: 16,
     overflow: 'hidden',
@@ -769,7 +1181,12 @@ const styles = StyleSheet.create({
   },
   deptImgBox: { height: 96, backgroundColor: COLORS.navy900 },
   deptImg: { width: '100%', height: '100%' },
-  deptArtwork: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.navy900 },
+  deptArtwork: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.navy900,
+  },
   subBadge: {
     position: 'absolute',
     top: 6,
@@ -782,9 +1199,10 @@ const styles = StyleSheet.create({
   subBadgeText: { color: COLORS.gold400, fontSize: 9, fontWeight: '700' },
   deptBody: { padding: 10 },
   deptName: { color: COLORS.navy900, fontSize: 13, fontWeight: '700', minHeight: 34 },
-  deptLink: { color: COLORS.gold600, fontSize: 11, fontWeight: '700', marginTop: 4 },
+  deptLink: { color: COLORS.gold700, fontSize: 11, fontWeight: '800', marginTop: 4 },
+
   occasionBox: {
-    marginTop: 22,
+    marginTop: 4,
     backgroundColor: COLORS.navy900,
     borderRadius: 20,
     padding: 16,

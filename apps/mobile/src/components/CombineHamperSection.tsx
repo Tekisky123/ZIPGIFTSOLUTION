@@ -75,7 +75,7 @@ export function CombineHeroCard({
     <View style={styles.heroCard}>
       <View style={styles.heroTopRow}>
         <View style={styles.heroPill}>
-          <Text style={styles.heroPillText}>1-DAY EXPRESS · MIX &amp; MATCH STUDIO</Text>
+          <Text style={styles.heroPillText}>FASTEST DELIVERY · MIX &amp; MATCH STUDIO</Text>
         </View>
       </View>
       <Text style={styles.heroTitle}>Build Your Own Gift Hamper</Text>
@@ -425,9 +425,9 @@ export function CombineStepTwoPanel({
 
       {/* Target Delivery Speed */}
       <View style={styles.sectionBlock}>
-        <Text style={styles.sectionLabel}>When do you need delivery? (1-Day Express)</Text>
+        <Text style={styles.sectionLabel}>When do you need delivery? (Fastest Delivery)</Text>
         <View style={styles.chipWrap}>
-          {(['Today (Same-Day Nanded)', 'Tomorrow (1-Day Express)', 'Custom Date'] as const).map(
+          {(['Today (Same-Day Nanded)', 'Tomorrow (Fastest Express)', 'Custom Date'] as const).map(
             (opt) => {
               const active = targetDateLabel === opt;
               return (
@@ -494,7 +494,7 @@ export function CombineStepTwoPanel({
 
       <View style={[styles.toggleCard, styles.toggleCardGold]}>
         <View style={{ flex: 1, paddingRight: 10 }}>
-          <Text style={styles.toggleTitle}>Include 1-Day Resin / Handmade Pre-Book</Text>
+          <Text style={styles.toggleTitle}>Include Fastest Resin / Handmade Pre-Book</Text>
           <Text style={styles.toggleSub}>
             Adds custom resin/handmade studio preparation note for our makers
           </Text>

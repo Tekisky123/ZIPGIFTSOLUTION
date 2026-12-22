@@ -43,31 +43,49 @@ function CustomerTabs() {
         headerShown: false,
         tabBarActiveTintColor: COLORS.gold400,
         tabBarInactiveTintColor: COLORS.navy100,
+        tabBarLabelStyle: {
+          fontSize: 10,
+          fontWeight: '700',
+          marginBottom: 2,
+        },
         tabBarStyle: {
           backgroundColor: COLORS.navy900,
-          borderTopColor: 'rgba(234, 179, 8, 0.35)',
+          borderTopWidth: 1,
+          borderTopColor: 'rgba(234, 179, 8, 0.38)',
+          paddingTop: 4,
+          height: 60,
         },
-        tabBarIcon: ({ color, size }) => {
-          const icons: Record<keyof CustomerTabParamList, keyof typeof Ionicons.glyphMap> = {
-            HomeTab: 'home',
-            ShopTab: 'grid',
-            CustomTab: 'gift',
-            CartTab: 'bag-handle',
-            AccountTab: 'person',
+        tabBarIcon: ({ color, size, focused }) => {
+          const icons: Record<
+            keyof CustomerTabParamList,
+            [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap]
+          > = {
+            HomeTab: ['home', 'home-outline'],
+            ShopTab: ['grid', 'grid-outline'],
+            CustomTab: ['gift', 'gift-outline'],
+            CartTab: ['bag-handle', 'bag-handle-outline'],
+            AccountTab: ['person', 'person-outline'],
           };
-          return <Ionicons name={icons[route.name]} size={size} color={color} />;
+          const [activeIcon, inactiveIcon] = icons[route.name];
+          return <Ionicons name={focused ? activeIcon : inactiveIcon} size={size} color={color} />;
         },
       })}
     >
       <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home' }} />
       <Tab.Screen name="ShopTab" component={ShopScreen} options={{ title: 'Shop' }} />
-      <Tab.Screen name="CustomTab" component={CustomScreen} options={{ title: 'Custom' }} />
+      <Tab.Screen name="CustomTab" component={CustomScreen} options={{ title: 'Studio' }} />
       <Tab.Screen
         name="CartTab"
         component={CartScreen}
         options={{
           title: 'Cart',
           tabBarBadge: cartCount > 0 ? cartCount : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: COLORS.gold500,
+            color: COLORS.navy950,
+            fontSize: 10,
+            fontWeight: '900',
+          },
         }}
       />
       <Tab.Screen name="AccountTab" component={AccountScreen} options={{ title: 'Account' }} />

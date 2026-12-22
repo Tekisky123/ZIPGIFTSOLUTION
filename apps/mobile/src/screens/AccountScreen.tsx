@@ -62,10 +62,13 @@ export function AccountScreen({ navigation }: Props) {
     }
   }
 
+  const firstName = user?.fullName?.trim().split(' ')[0] ?? 'Guest';
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>My Account</Text>
+        <Text style={styles.headerTitle}>Hello, {user ? firstName : 'Welcome'}</Text>
+        <Text style={styles.headerSub}>GiftSolutionOnline Account</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
@@ -98,9 +101,9 @@ export function AccountScreen({ navigation }: Props) {
             </>
           ) : (
             <>
-              <Text style={styles.userName}>Welcome to GiftSolutionOnline</Text>
+              <Text style={styles.userName}>Sign in for the best experience</Text>
               <Text style={styles.userSub}>
-                Sign in to manage addresses, track orders, write reviews &amp; save gift reminders.
+                Manage saved addresses, track orders, write reviews &amp; save occasion reminders.
               </Text>
               <TouchableOpacity
                 onPress={() => navigation.navigate('Auth', undefined)}
@@ -112,6 +115,58 @@ export function AccountScreen({ navigation }: Props) {
           )}
         </View>
 
+        {/* Amazon-Style 2x2 Quick Action Pill Grid */}
+        <View style={styles.quickPillGrid}>
+          <TouchableOpacity
+            onPress={() => navigation.navigate(user ? 'Orders' : 'TrackOrder')}
+            style={styles.quickPill}
+          >
+            <Ionicons
+              name={user ? 'receipt-outline' : 'location-outline'}
+              size={18}
+              color={COLORS.navy900}
+            />
+            <Text style={styles.quickPillText}>{user ? 'Your Orders' : 'Track Order'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Wishlist')}
+            style={styles.quickPill}
+          >
+            <Ionicons name="heart-outline" size={18} color={COLORS.navy900} />
+            <Text style={styles.quickPillText}>Your Wishlist</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() =>
+              user
+                ? navigation.navigate('SavedAddresses')
+                : navigation.navigate('MainTabs', { screen: 'CustomTab', params: { initialMode: 'hamper' } })
+            }
+            style={styles.quickPill}
+          >
+            <Ionicons
+              name={user ? 'home-outline' : 'gift-outline'}
+              size={18}
+              color={COLORS.navy900}
+            />
+            <Text style={styles.quickPillText}>{user ? 'Addresses' : 'Custom Studio'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() =>
+              user
+                ? navigation.navigate('MyReviews')
+                : navigation.navigate('HelpCenter', { initialTab: 'faqs' })
+            }
+            style={styles.quickPill}
+          >
+            <Ionicons
+              name={user ? 'star-outline' : 'help-circle-outline'}
+              size={18}
+              color={COLORS.navy900}
+            />
+            <Text style={styles.quickPillText}>{user ? 'Your Reviews' : 'Help & FAQs'}</Text>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.menuCard}>
           <Text style={styles.sectionHeading}>ORDERS &amp; ACCOUNT</Text>
           {user ? (
@@ -120,7 +175,9 @@ export function AccountScreen({ navigation }: Props) {
                 onPress={() => navigation.navigate('Orders')}
                 style={styles.menuRow}
               >
-                <Ionicons name="receipt-outline" size={20} color={COLORS.navy900} />
+                <View style={styles.menuIconCircle}>
+                  <Ionicons name="receipt-outline" size={18} color={COLORS.navy900} />
+                </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.menuText}>My Orders &amp; Tracking</Text>
                   <Text style={styles.menuSub}>Track live status, offers &amp; GST bills</Text>
@@ -131,7 +188,9 @@ export function AccountScreen({ navigation }: Props) {
                 onPress={() => navigation.navigate('SavedAddresses')}
                 style={styles.menuRow}
               >
-                <Ionicons name="home-outline" size={20} color={COLORS.navy900} />
+                <View style={styles.menuIconCircle}>
+                  <Ionicons name="home-outline" size={18} color={COLORS.navy900} />
+                </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.menuText}>Saved Addresses</Text>
                   <Text style={styles.menuSub}>Manage default &amp; gift delivery addresses</Text>
@@ -142,7 +201,9 @@ export function AccountScreen({ navigation }: Props) {
                 onPress={() => navigation.navigate('MyReviews')}
                 style={styles.menuRow}
               >
-                <Ionicons name="star-outline" size={20} color={COLORS.navy900} />
+                <View style={styles.menuIconCircle}>
+                  <Ionicons name="star-outline" size={18} color={COLORS.navy900} />
+                </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.menuText}>Product Reviews &amp; Ratings</Text>
                   <Text style={styles.menuSub}>Rate purchased gifts &amp; edit your reviews</Text>
@@ -153,7 +214,9 @@ export function AccountScreen({ navigation }: Props) {
                 onPress={() => navigation.navigate('Reminders')}
                 style={styles.menuRow}
               >
-                <Ionicons name="calendar-outline" size={20} color={COLORS.navy900} />
+                <View style={styles.menuIconCircle}>
+                  <Ionicons name="calendar-outline" size={18} color={COLORS.navy900} />
+                </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.menuText}>Occasion Reminders</Text>
                   <Text style={styles.menuSub}>Birthdays &amp; anniversaries alerts</Text>
@@ -166,7 +229,9 @@ export function AccountScreen({ navigation }: Props) {
               onPress={() => navigation.navigate('TrackOrder')}
               style={styles.menuRow}
             >
-              <Ionicons name="location-outline" size={20} color={COLORS.navy900} />
+              <View style={styles.menuIconCircle}>
+                <Ionicons name="location-outline" size={18} color={COLORS.navy900} />
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.menuText}>Track an Order</Text>
                 <Text style={styles.menuSub}>Check status with Order ID &amp; mobile number</Text>
@@ -178,7 +243,9 @@ export function AccountScreen({ navigation }: Props) {
             onPress={() => navigation.navigate('Wishlist')}
             style={[styles.menuRow, { borderBottomWidth: 0 }]}
           >
-            <Ionicons name="heart-outline" size={20} color={COLORS.navy900} />
+            <View style={styles.menuIconCircle}>
+              <Ionicons name="heart-outline" size={18} color={COLORS.navy900} />
+            </View>
             <Text style={styles.menuText}>Saved Wishlist</Text>
             <Ionicons name="chevron-forward" size={18} color={COLORS.slate400} />
           </TouchableOpacity>
@@ -190,7 +257,9 @@ export function AccountScreen({ navigation }: Props) {
             onPress={() => navigation.navigate('HelpCenter', { initialTab: 'faqs' })}
             style={styles.menuRow}
           >
-            <Ionicons name="help-circle-outline" size={20} color={COLORS.navy900} />
+            <View style={styles.menuIconCircle}>
+              <Ionicons name="help-circle-outline" size={18} color={COLORS.navy900} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.menuText}>FAQs &amp; Help Center</Text>
               <Text style={styles.menuSub}>Delivery, custom gifts, returns &amp; refunds</Text>
@@ -201,7 +270,9 @@ export function AccountScreen({ navigation }: Props) {
             onPress={() => navigation.navigate('HelpCenter', { initialTab: 'policies' })}
             style={styles.menuRow}
           >
-            <Ionicons name="document-text-outline" size={20} color={COLORS.navy900} />
+            <View style={styles.menuIconCircle}>
+              <Ionicons name="document-text-outline" size={18} color={COLORS.navy900} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.menuText}>Terms, Privacy &amp; Policies</Text>
               <Text style={styles.menuSub}>Terms, privacy, shipping, cancellation &amp; returns</Text>
@@ -212,7 +283,9 @@ export function AccountScreen({ navigation }: Props) {
             onPress={() => navigation.navigate('HelpCenter', { initialTab: 'business' })}
             style={styles.menuRow}
           >
-            <Ionicons name="shield-checkmark-outline" size={20} color={COLORS.navy900} />
+            <View style={styles.menuIconCircle}>
+              <Ionicons name="shield-checkmark-outline" size={18} color={COLORS.navy900} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.menuText}>Business Info, GSTIN &amp; Licenses</Text>
               <Text style={styles.menuSub}>Partnership entity, FSSAI, GST &amp; store desk</Text>
@@ -223,7 +296,9 @@ export function AccountScreen({ navigation }: Props) {
             onPress={() => navigation.navigate('HelpCenter', { initialTab: 'grievance' })}
             style={[styles.menuRow, { borderBottomWidth: 0 }]}
           >
-            <Ionicons name="chatbubbles-outline" size={20} color={COLORS.navy900} />
+            <View style={styles.menuIconCircle}>
+              <Ionicons name="chatbubbles-outline" size={18} color={COLORS.navy900} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.menuText}>Support &amp; Grievance Redressal</Text>
               <Text style={styles.menuSub}>Raise a complaint ticket or contact Officer</Text>
@@ -292,29 +367,38 @@ export function AccountScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.cream },
-  header: { backgroundColor: COLORS.navy900, padding: 16 },
-  headerTitle: { color: COLORS.white, fontSize: 18, fontWeight: '800' },
+  header: {
+    backgroundColor: COLORS.navy900,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerTitle: { color: COLORS.white, fontSize: 19, fontWeight: '900' },
+  headerSub: { color: COLORS.gold400, fontSize: 11, fontWeight: '700' },
   scroll: {
     padding: 14,
-    gap: 14,
+    paddingBottom: 32,
+    gap: 12,
     width: '100%',
-    maxWidth: 680,
+    maxWidth: 760,
     alignSelf: 'center',
   },
   profileCard: {
     backgroundColor: COLORS.navy900,
-    borderRadius: 16,
-    padding: 18,
+    borderRadius: 18,
+    padding: 16,
     borderWidth: 1,
     borderColor: COLORS.gold500,
   },
-  userName: { color: COLORS.white, fontSize: 18, fontWeight: '800' },
-  userSub: { color: COLORS.navy100, fontSize: 12, marginTop: 4 },
+  userName: { color: COLORS.white, fontSize: 17, fontWeight: '800' },
+  userSub: { color: COLORS.navy100, fontSize: 12, marginTop: 3 },
   signInBtn: {
     marginTop: 14,
     backgroundColor: COLORS.gold500,
-    paddingVertical: 11,
-    borderRadius: 10,
+    paddingVertical: 12,
+    borderRadius: 11,
     alignItems: 'center',
   },
   signInText: { color: COLORS.navy950, fontWeight: '900', fontSize: 13 },
@@ -323,7 +407,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.gold400,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 9,
   },
   logoutText: { color: COLORS.gold400, fontWeight: '700', fontSize: 12 },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -340,15 +424,37 @@ const styles = StyleSheet.create({
   editProfileBtn: {
     flex: 1,
     backgroundColor: COLORS.gold500,
-    borderRadius: 8,
-    paddingVertical: 8,
+    borderRadius: 9,
+    paddingVertical: 9,
     alignItems: 'center',
   },
   editProfileText: { color: COLORS.navy950, fontSize: 12, fontWeight: '900' },
+
+  quickPillGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  quickPill: {
+    width: '48.6%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.white,
+    borderRadius: 999,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: COLORS.slate200,
+  },
+  quickPillText: { fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
+
   sectionHeading: {
     fontSize: 10,
     fontWeight: '800',
-    color: COLORS.gold600,
+    color: COLORS.gold700,
     letterSpacing: 0.7,
     marginBottom: 2,
   },
@@ -358,24 +464,34 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 2,
   },
-  devToggleText: { fontSize: 12, fontWeight: '700', color: COLORS.gold600 },
+  devToggleText: { fontSize: 12, fontWeight: '700', color: COLORS.gold700 },
   menuCard: {
     backgroundColor: COLORS.white,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
     borderColor: COLORS.navy100,
-    gap: 8,
+    gap: 6,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 12,
+    paddingVertical: 11,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.slate100,
   },
-  menuText: { flex: 1, fontSize: 14, fontWeight: '600', color: COLORS.navy900 },
+  menuIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.cream,
+    borderWidth: 1,
+    borderColor: COLORS.slate200,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuText: { flex: 1, fontSize: 14, fontWeight: '700', color: COLORS.navy900 },
   menuSub: { fontSize: 11, color: COLORS.slate500, marginTop: 1 },
   connBox: { borderRadius: 8, padding: 9, borderWidth: 1 },
   connOk: { backgroundColor: COLORS.emerald50, borderColor: COLORS.emerald700 },

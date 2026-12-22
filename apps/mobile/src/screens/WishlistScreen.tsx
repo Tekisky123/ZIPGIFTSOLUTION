@@ -127,6 +127,12 @@ export function WishlistScreen({ navigation }: Props) {
           ListEmptyComponent={
             <View style={styles.empty}>
               <Text style={styles.emptyText}>No favourite gifts saved yet. Tap ♥ on any gift!</Text>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('MainTabs', { screen: 'ShopTab' })}
+                style={styles.emptyBtn}
+              >
+                <Text style={styles.emptyBtnText}>Browse Gift Shop →</Text>
+              </TouchableOpacity>
             </View>
           }
           renderItem={({ item }) => (
@@ -158,9 +164,22 @@ export function WishlistScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.cream },
-  list: { padding: 14, gap: 10 },
-  empty: { padding: 36, alignItems: 'center' },
+  list: {
+    padding: 14,
+    gap: 10,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
+  },
+  empty: { padding: 36, alignItems: 'center', gap: 12 },
   emptyText: { color: COLORS.slate500, fontSize: 13, textAlign: 'center' },
+  emptyBtn: {
+    backgroundColor: COLORS.gold500,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  emptyBtnText: { color: COLORS.navy950, fontSize: 13, fontWeight: '900' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
