@@ -21,7 +21,7 @@ import { type PromoBannerSlide } from '../components/AnimatedPromoBannerScene';
 import { AnimatedPromoCarousel } from '../components/AnimatedPromoCarousel';
 import { AppTextInput as TextInput } from '../components/AppTextInput';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
-import { DELIVERED_SAMPLE_IMAGES, DEPARTMENT_IMAGES, HERO_BANNER_IMAGES } from '../lib/banners';
+import { DELIVERED_SAMPLE_IMAGES, DEPARTMENT_IMAGES, GS_BRAND_LOGO, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
 import { useMobileCartStore } from '../stores/cart-store';
@@ -236,13 +236,21 @@ export function HomeScreen({ navigation }: Props) {
         <View style={styles.headerTopRow}>
           <View style={styles.brandRow}>
             <View style={styles.logoBadge}>
-              <Text style={styles.logoBadgeText}>GS</Text>
+              <Image
+                source={GS_BRAND_LOGO}
+                style={styles.logoImage}
+                resizeMode="contain"
+                accessibilityLabel="Gift Solution Logo"
+              />
             </View>
-            <View>
-              <Text style={styles.brandTitle}>
+            <View style={styles.brandDivider} />
+            <View style={styles.brandTextWrap}>
+              <Text style={styles.brandTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
                 GiftSolution<Text style={styles.brandAccent}>Online</Text>
               </Text>
-              <Text style={styles.brandSubtitle}>Nanded Flagship · Fastest Delivery</Text>
+              <Text style={styles.brandSubtitle} numberOfLines={1}>
+                Nanded Flagship • Fastest Delivery
+              </Text>
             </View>
           </View>
           <View style={styles.headerActions}>
@@ -785,23 +793,57 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandRow: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
   logoBadge: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     borderRadius: 10,
-    backgroundColor: COLORS.navy950,
-    borderWidth: 1,
-    borderColor: COLORS.gold500,
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  logoBadgeText: { color: COLORS.gold400, fontWeight: '900', fontSize: 13 },
-  brandTitle: { color: COLORS.white, fontSize: 16, fontWeight: '800' },
+  logoImage: { width: '100%', height: '100%' },
+  brandDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: 'rgba(250, 204, 21, 0.45)',
+    flexShrink: 0,
+  },
+  brandTextWrap: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  brandTitle: {
+    color: COLORS.white,
+    fontSize: 15.5,
+    fontWeight: '800',
+    letterSpacing: -0.25,
+    lineHeight: 20,
+  },
   brandAccent: { color: COLORS.gold400 },
-  brandSubtitle: { color: COLORS.navy100, fontSize: 10 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  brandSubtitle: {
+    color: 'rgba(255, 255, 255, 0.88)',
+    fontSize: 10.5,
+    fontWeight: '500',
+    lineHeight: 14,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   iconBtn: {
     padding: 7,
     borderRadius: 10,
