@@ -308,7 +308,13 @@ export function AnimatedPromoBannerScene({
         </Animated.View>
 
         {/* Right Animated Focal Scene */}
-        <View style={[styles.stageCol, isCompact && styles.stageColCompact]}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={onPressCta}
+          accessibilityRole="button"
+          accessibilityLabel={slide.ctaLabel}
+          style={[styles.stageCol, isCompact && styles.stageColCompact]}
+        >
           {/* Rotating Sunburst Halo Ring */}
           <Animated.View
             style={[styles.rotatingHalo, { transform: [{ rotate: ringRotate }] }]}
@@ -493,7 +499,7 @@ export function AnimatedPromoBannerScene({
               </Animated.View>
             </View>
           )}
-        </View>
+        </TouchableOpacity>
       </View>
     </View>
   );

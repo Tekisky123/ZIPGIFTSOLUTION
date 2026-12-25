@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { CustomerTabParamList, RootStackParamList } from './src/navigation/types';
 import { AccountScreen } from './src/screens/AccountScreen';
@@ -36,26 +37,32 @@ const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 function CustomerTabs() {
   const cartCount = useMobileCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 10 : 6);
 
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: COLORS.gold400,
         tabBarInactiveTintColor: COLORS.navy100,
+        tabBarItemStyle: {
+          paddingVertical: 2,
+        },
         tabBarLabelStyle: {
           fontSize: 10,
           fontWeight: '700',
-          marginBottom: 2,
         },
         tabBarStyle: {
           backgroundColor: COLORS.navy900,
           borderTopWidth: 1,
           borderTopColor: 'rgba(234, 179, 8, 0.38)',
           paddingTop: 4,
-          height: 60,
+          paddingBottom: bottomInset,
+          height: 58 + bottomInset,
         },
-        tabBarIcon: ({ color, size, focused }) => {
+        tabBarIcon: ({ color, focused }) => {
           const icons: Record<
             keyof CustomerTabParamList,
             [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap]
@@ -67,7 +74,7 @@ function CustomerTabs() {
             AccountTab: ['person', 'person-outline'],
           };
           const [activeIcon, inactiveIcon] = icons[route.name];
-          return <Ionicons name={focused ? activeIcon : inactiveIcon} size={size} color={color} />;
+          return <Ionicons name={focused ? activeIcon : inactiveIcon} size={22} color={color} />;
         },
       })}
     >

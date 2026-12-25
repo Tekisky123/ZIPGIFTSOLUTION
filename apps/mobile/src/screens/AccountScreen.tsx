@@ -1,20 +1,15 @@
-import { useState } from 'react';
 import {
-  Alert,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { AppTextInput as TextInput } from '../components/AppTextInput';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { mobileApiFetch } from '../lib/api';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
 import { useMobileAuthStore } from '../stores/auth-store';
 import { COLORS } from '../theme/colors';
@@ -26,41 +21,7 @@ type Props = CompositeScreenProps<
 
 export function AccountScreen({ navigation }: Props) {
   const user = useMobileAuthStore((s) => s.user);
-  const apiBaseUrl = useMobileAuthStore((s) => s.apiBaseUrl);
-  const setApiBaseUrl = useMobileAuthStore((s) => s.setApiBaseUrl);
   const logout = useMobileAuthStore((s) => s.logout);
-
-  const [serverUrl, setServerUrl] = useState(apiBaseUrl);
-  const [testing, setTesting] = useState(false);
-  const [showDevBox, setShowDevBox] = useState(false);
-  const [connMsg, setConnMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
-  async function handleSaveServer() {
-    await setApiBaseUrl(serverUrl);
-    const msg = 'API endpoint updated cleanly.';
-    setConnMsg({ type: 'ok', text: msg });
-    if (Platform.OS !== 'web') Alert.alert('Saved', msg);
-  }
-
-  async function handleTestConnection() {
-    setTesting(true);
-    setConnMsg(null);
-    try {
-      await setApiBaseUrl(serverUrl);
-      const res = await mobileApiFetch<{ service: string; status: string }>('/healthz');
-      if (res.success && res.data?.status === 'ok') {
-        const msg = `Connected (${res.data.service}).`;
-        setConnMsg({ type: 'ok', text: msg });
-        if (Platform.OS !== 'web') Alert.alert('Connected!', msg);
-      } else {
-        const msg = res.error?.message ?? 'Could not connect to backend API.';
-        setConnMsg({ type: 'err', text: msg });
-        if (Platform.OS !== 'web') Alert.alert('Connection Failed', msg);
-      }
-    } finally {
-      setTesting(false);
-    }
-  }
 
   const firstName = user?.fullName?.trim().split(' ')[0] ?? 'Guest';
 
@@ -306,60 +267,6 @@ export function AccountScreen({ navigation }: Props) {
             <Ionicons name="chevron-forward" size={18} color={COLORS.slate400} />
           </TouchableOpacity>
         </View>
-
-        <View style={styles.menuCard}>
-          <TouchableOpacity
-            onPress={() => setShowDevBox((v) => !v)}
-            style={styles.devToggleRow}
-          >
-            <Text style={styles.apiLabel}>Developer Server Connection</Text>
-            <Text style={styles.devToggleText}>{showDevBox ? 'Hide ▴' : 'Configure ▾'}</Text>
-          </TouchableOpacity>
-          {showDevBox ? (
-            <>
-              <TextInput
-                value={serverUrl}
-                onChangeText={setServerUrl}
-                autoCapitalize="none"
-                style={styles.input}
-              />
-              <View style={styles.btnRow}>
-                <TouchableOpacity
-                  onPress={() => void handleSaveServer()}
-                  style={[styles.saveBtn, { flex: 1 }]}
-                >
-                  <Text style={styles.saveBtnText}>Update Server URL</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={() => void handleTestConnection()}
-                  disabled={testing}
-                  style={[styles.testBtn, { flex: 1 }]}
-                >
-                  <Text style={styles.testBtnText}>
-                    {testing ? 'Checking...' : 'Test Connection'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              {connMsg ? (
-                <View
-                  style={[
-                    styles.connBox,
-                    connMsg.type === 'ok' ? styles.connOk : styles.connErr,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.connText,
-                      { color: connMsg.type === 'ok' ? COLORS.emerald700 : COLORS.rose700 },
-                    ]}
-                  >
-                    {connMsg.text}
-                  </Text>
-                </View>
-              ) : null}
-            </>
-          ) : null}
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -458,13 +365,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
     marginBottom: 2,
   },
-  devToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 2,
-  },
-  devToggleText: { fontSize: 12, fontWeight: '700', color: COLORS.gold700 },
   menuCard: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -493,35 +393,4 @@ const styles = StyleSheet.create({
   },
   menuText: { flex: 1, fontSize: 14, fontWeight: '700', color: COLORS.navy900 },
   menuSub: { fontSize: 11, color: COLORS.slate500, marginTop: 1 },
-  connBox: { borderRadius: 8, padding: 9, borderWidth: 1 },
-  connOk: { backgroundColor: COLORS.emerald50, borderColor: COLORS.emerald700 },
-  connErr: { backgroundColor: COLORS.rose50, borderColor: COLORS.rose700 },
-  connText: { fontSize: 12, fontWeight: '700' },
-  apiLabel: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
-  input: {
-    borderWidth: 1,
-    borderColor: COLORS.slate200,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 12,
-    color: COLORS.navy900,
-    backgroundColor: COLORS.cream,
-  },
-  btnRow: { flexDirection: 'row', gap: 8 },
-  saveBtn: {
-    borderWidth: 1,
-    borderColor: COLORS.navy900,
-    borderRadius: 8,
-    paddingVertical: 9,
-    alignItems: 'center',
-  },
-  saveBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
-  testBtn: {
-    backgroundColor: COLORS.navy900,
-    borderRadius: 8,
-    paddingVertical: 9,
-    alignItems: 'center',
-  },
-  testBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.gold400 },
 });

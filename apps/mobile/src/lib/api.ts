@@ -8,7 +8,14 @@ export interface MobileApiErrorDetails {
 export interface MobileApiEnvelope<T> {
   success: boolean;
   data?: T;
-  meta?: { page: number; limit: number; total: number; totalPages: number };
+  meta?: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasMore?: boolean;
+    nextCursor?: string | null;
+  };
   error?: { code: string; message: string; details?: MobileApiErrorDetails | unknown };
 }
 

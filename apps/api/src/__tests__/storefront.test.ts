@@ -157,4 +157,73 @@ describe('Phase 7: Customer Storefront Checkout Auth, Personalisation & Stock Re
     expect(createdItemPayload?.['giftMessage']).toBe('Happy Anniversary!');
     expect(createdItemPayload?.['customNameText']).toBe('Aarav & Meera');
   });
+
+  it('paginates customer orders in descending order with cursor & hasMore metadata', async () => {
+    vi.spyOn(prisma.customerProfile, 'findUnique').mockResolvedValueOnce({
+      id: 'cust-prof-1',
+    } as never);
+    vi.spyOn(prisma.order, 'count').mockResolvedValueOnce(12);
+    const mockOrders = Array.from({ length: 11 }, (_, idx) => ({
+      id: `00000000-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`,
+      orderNumber: `GSO-PAGE-${idx + 1}`,
+      status: 'ORDER_CONFIRMED',
+      grandTotal: '999.00',
+      createdAt: new Date(Date.UTC(2027, 0, 20 - idx)),
+      items: [],
+      statusHistory: [],
+      shipments: [],
+      invoice: null,
+    }));
+    const findManySpy = vi
+      .spyOn(prisma.order, 'findMany')
+      .mockResolvedValueOnce(mockOrders as never);
+
+    const result = await StorefrontService.listCustomerOrdersPaginated('user-cust-1', {
+      limit: 10,
+    });
+
+    expect(findManySpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { customerId: 'cust-prof-1', channel: 'ONLINE' },
+        take: 11,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+    );
+    expect(result.items).toHaveLength(10);
+    expect(result.meta.hasMore).toBe(true);
+    expect(result.meta.nextCursor).toBe('00000000-0000-4000-8000-000000000010');
+    expect(result.meta.total).toBe(12);
+    expect(result.meta.totalPages).toBe(2);
+  });
+
+  it('continues cleanly from cursor and reports hasMore=false on last page', async () => {
+    vi.spyOn(prisma.customerProfile, 'findUnique').mockResolvedValueOnce({
+      id: 'cust-prof-1',
+    } as never);
+    vi.spyOn(prisma.order, 'count').mockResolvedValueOnce(12);
+    const remaining = [
+      { id: '00000000-0000-4000-8000-000000000011', orderNumber: 'GSO-PAGE-11', items: [] },
+      { id: '00000000-0000-4000-8000-000000000012', orderNumber: 'GSO-PAGE-12', items: [] },
+    ];
+    const findManySpy = vi
+      .spyOn(prisma.order, 'findMany')
+      .mockResolvedValueOnce(remaining as never);
+
+    const cursorId = '00000000-0000-4000-8000-000000000010';
+    const result = await StorefrontService.listCustomerOrdersPaginated('user-cust-1', {
+      limit: 10,
+      cursor: cursorId,
+    });
+
+    expect(findManySpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 11,
+        cursor: { id: cursorId },
+        skip: 1,
+      }),
+    );
+    expect(result.items).toHaveLength(2);
+    expect(result.meta.hasMore).toBe(false);
+    expect(result.meta.nextCursor).toBeNull();
+  });
 });

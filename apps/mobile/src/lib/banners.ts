@@ -1,5 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
+export const GS_BRAND_LOGO = require('../../assets/gs-logo.png') as ImageSourcePropType;
+
 export const HERO_BANNER_IMAGES = {
   megaSale: require('../../assets/banners/mega-sale-banner.jpg') as ImageSourcePropType,
   customHamper: require('../../assets/banners/custom-hamper-card.jpg') as ImageSourcePropType,

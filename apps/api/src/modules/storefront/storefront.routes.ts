@@ -158,14 +158,34 @@ storefrontRouter.post(
   }
 );
 
-storefrontRouter.get('/orders', async (req, res, next) => {
-  try {
-    const data = await StorefrontService.listCustomerOrders(req.auth!.sub);
-    res.status(200).json({ success: true, data });
-  } catch (err) {
-    next(err);
-  }
+const listCustomerOrdersQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  cursor: uuidSchema.optional(),
 });
+
+storefrontRouter.get(
+  '/orders',
+  validateRequest({ query: listCustomerOrdersQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const q = req.query as unknown as z.infer<typeof listCustomerOrdersQuerySchema>;
+      if (q.limit !== undefined || q.cursor !== undefined || q.page !== undefined) {
+        const result = await StorefrontService.listCustomerOrdersPaginated(req.auth!.sub, {
+          limit: q.limit,
+          cursor: q.cursor,
+          page: q.page,
+        });
+        res.status(200).json({ success: true, data: result.items, meta: result.meta });
+        return;
+      }
+      const data = await StorefrontService.listCustomerOrders(req.auth!.sub);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 storefrontRouter.get('/wishlist', async (req, res, next) => {
   try {
