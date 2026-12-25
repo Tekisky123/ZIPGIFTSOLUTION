@@ -18,7 +18,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AddressLocationPicker, AddressTypeChips } from '../components/AddressLocationPicker';
 import { formatApiError, mobileApiFetch } from '../lib/api';
-import { HERO_BANNER_IMAGES } from '../lib/banners';
+import { GS_BRAND_LOGO, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { RootStackParamList } from '../navigation/types';
 import { type MobileCustomerUser, useMobileAuthStore } from '../stores/auth-store';
 import { useMobileWishlistStore } from '../stores/wishlist-store';
@@ -272,7 +272,10 @@ export function AuthScreen({ navigation, route }: Props) {
       if (route.params?.returnToCheckout) {
         navigation.replace('Checkout');
       } else {
-        navigation.goBack();
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'MainTabs', params: { screen: 'HomeTab' } }],
+        });
       }
     } catch {
       setShowServerConfig(true);
@@ -319,7 +322,12 @@ export function AuthScreen({ navigation, route }: Props) {
         <View style={styles.heroTopRow}>
           <View style={styles.brandChip}>
             <View style={styles.gsBadge}>
-              <Text style={styles.gsBadgeText}>GS</Text>
+              <Image
+                source={GS_BRAND_LOGO}
+                style={styles.gsBadgeImage}
+                resizeMode="contain"
+                accessibilityLabel="Gift Solution Logo"
+              />
             </View>
             <Text style={styles.brandChipText}>Gift Solution Online</Text>
           </View>
@@ -984,17 +992,16 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   gsBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: COLORS.gold500,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gsBadgeText: {
-    color: COLORS.navy950,
-    fontSize: 12,
-    fontWeight: '900',
+  gsBadgeImage: {
+    width: '100%',
+    height: '100%',
   },
   brandChipText: {
     color: COLORS.white,

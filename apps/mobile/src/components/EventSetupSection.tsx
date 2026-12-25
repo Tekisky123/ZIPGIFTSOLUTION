@@ -30,6 +30,12 @@ export const DECOR_SETUP_TIERS = [
     feeNote: 'Setup charges vary (~₹999 onwards based on theme)',
   },
   {
+    id: 'wedding-bedroom',
+    name: 'Wedding Night Bedroom Decoration Setup',
+    priceTag: 'From ₹1,499',
+    feeNote: 'Setup charges vary (~₹1,499 onwards based on floral & light theme)',
+  },
+  {
     id: 'grand',
     name: 'Full Hall / Opening Ceremony Event Decoration',
     priceTag: 'Custom Quote',

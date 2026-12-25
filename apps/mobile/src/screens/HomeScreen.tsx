@@ -20,6 +20,8 @@ import { AiGiftStudioSection } from '../components/AiGiftStudioSection';
 import { type PromoBannerSlide } from '../components/AnimatedPromoBannerScene';
 import { AnimatedPromoCarousel } from '../components/AnimatedPromoCarousel';
 import { AppTextInput as TextInput } from '../components/AppTextInput';
+import { PhotoQuoteSpotlight } from '../components/PhotoQuoteSpotlight';
+import { ShopStudioShowcase, type StudioServiceItem } from '../components/ShopStudioShowcase';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
 import { DELIVERED_SAMPLE_IMAGES, DEPARTMENT_IMAGES, GS_BRAND_LOGO, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { CustomerTabParamList, RootStackParamList } from '../navigation/types';
@@ -109,32 +111,48 @@ const SALE_DEALS = [
   { tag: 'PARTY SPECIAL', text: '3–4 Hr Venue Balloon Setup Starting ~₹499', target: 'party' as const },
 ] as const;
 
-const CURATED_QUADS = [
+const CURATED_QUADS: readonly StudioServiceItem[] = [
   {
     title: 'Festive & Top Deals',
     sub: 'Up to 25% OFF',
-    target: 'shop' as const,
+    benefit: 'Curated gifts & flash offers',
+    ctaLabel: 'Shop Deals',
+    icon: 'pricetag',
+    bgTone: '#0A1A36',
+    target: 'shop',
     image: HERO_BANNER_IMAGES.megaSale,
   },
   {
     title: 'Custom Hampers',
     sub: 'Combine & Wrap',
-    target: 'hamper' as const,
+    benefit: 'Pick items & wrap your box',
+    ctaLabel: 'Build Box',
+    icon: 'gift',
+    bgTone: '#0F254A',
+    target: 'hamper',
     image: HERO_BANNER_IMAGES.customHamper,
   },
   {
     title: 'Photo Quotes',
     sub: 'Free Studio Estimate',
-    target: 'quote' as const,
+    benefit: 'Share photo for price quote',
+    ctaLabel: 'Get Quote',
+    icon: 'camera',
+    bgTone: '#081833',
+    target: 'quote',
     image: DELIVERED_SAMPLE_IMAGES.resinArt,
   },
   {
     title: 'Event Setup',
-    sub: '3–4 Hr Venue Team',
-    target: 'party' as const,
+    sub: '3–4 Hr Venue Setup',
+    benefit: 'Full balloon & stage decor',
+    ctaLabel: 'Book Setup',
+    icon: 'sparkles',
+    bgTone: '#122A52',
+    target: 'party',
     image: HERO_BANNER_IMAGES.partySetup,
   },
-] as const;
+];
 
 const FOCUSED_SLUGS = new Set([
   'wedding-culture-traditions',
@@ -438,120 +456,117 @@ export function HomeScreen({ navigation }: Props) {
           <Ionicons name="chevron-forward" size={16} color={COLORS.gold400} />
         </TouchableOpacity>
 
-        {/* 4-Tile Service Shortcuts */}
-        <View style={styles.quickGrid}>
-          <TouchableOpacity onPress={() => openAction('hamper')} style={styles.quickTile}>
-            <View style={styles.quickIconCircle}>
-              <Ionicons name="gift-outline" size={19} color={COLORS.navy900} />
-            </View>
-            <Text style={styles.quickTileTitle} numberOfLines={1}>
-              Custom Hamper
-            </Text>
-            <Text style={styles.quickTileSub} numberOfLines={1}>
-              Mix &amp; Wrap
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => openAction('party')} style={styles.quickTile}>
-            <View style={styles.quickIconCircle}>
-              <Ionicons name="sparkles-outline" size={19} color={COLORS.navy900} />
-            </View>
-            <Text style={styles.quickTileTitle} numberOfLines={1}>
-              Event Setup
-            </Text>
-            <Text style={styles.quickTileSub} numberOfLines={1}>
-              3–4 Hr Team
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => navigation.navigate(user ? 'Orders' : 'TrackOrder')}
-            style={styles.quickTile}
-          >
-            <View style={styles.quickIconCircle}>
-              <Ionicons
-                name={user ? 'receipt-outline' : 'location-outline'}
-                size={19}
-                color={COLORS.navy900}
-              />
-            </View>
-            <Text style={styles.quickTileTitle} numberOfLines={1}>
-              {user ? 'My Orders' : 'Track Order'}
-            </Text>
-            <Text style={styles.quickTileSub} numberOfLines={1}>
-              {user ? 'Status & Bills' : 'Live Updates'}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setSpinModalOpen(true)}
-            style={[styles.quickTile, styles.spinQuickTile]}
-          >
-            <View style={[styles.quickIconCircle, { backgroundColor: COLORS.gold500 }]}>
-              <Ionicons name="trophy-outline" size={18} color={COLORS.navy950} />
-            </View>
-            <Text style={[styles.quickTileTitle, { color: COLORS.white }]} numberOfLines={1}>
-              Spin &amp; Win
-            </Text>
-            <Text style={[styles.quickTileSub, { color: COLORS.gold400 }]} numberOfLines={1}>
-              {appliedCouponCode ? appliedCouponCode : 'Win Coupon'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Amazon-Style 2x2 Curated Gift Showcase */}
-        <View style={styles.quadSectionCard}>
-          <View style={styles.quadHeader}>
-            <View>
-              <Text style={styles.eyebrow}>CURATED FOR EVERY OCCASION</Text>
-              <Text style={styles.quadTitle}>Shop Studio &amp; Gift Studios</Text>
-            </View>
-            <TouchableOpacity onPress={() => navigation.navigate('ShopTab', undefined)}>
-              <Text style={styles.linkText}>Explore all →</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.quadGrid}>
-            {CURATED_QUADS.map((tile) => (
-              <TouchableOpacity
-                key={tile.title}
-                activeOpacity={0.9}
-                onPress={() => openAction(tile.target)}
-                style={[styles.quadTile, isWide && { width: '23.8%' }]}
+        {/* Amazon-Inspired Top Customer Shortcuts */}
+        <View style={[styles.quickGrid, width >= 680 && styles.quickGridFourCol]}>
+          {(
+            [
+              {
+                key: 'offers',
+                title: 'Offers & Coupons',
+                sub: 'Deals & discounts',
+                icon: 'pricetag',
+                featured: true,
+                onPress: () => openAction('shop'),
+              },
+              {
+                key: 'orders',
+                title: 'My Orders',
+                sub: user ? 'Status & bills' : 'Orders & tracking',
+                icon: 'receipt-outline',
+                onPress: () => navigation.navigate(user ? 'Orders' : 'TrackOrder'),
+              },
+              {
+                key: 'wishlist',
+                title: 'Wishlist',
+                sub:
+                  wishlistIds.length > 0
+                    ? `${wishlistIds.length} saved item${wishlistIds.length === 1 ? '' : 's'}`
+                    : 'Saved favourites',
+                icon: 'heart-outline',
+                badgeCount: wishlistIds.length,
+                onPress: () => navigation.navigate('Wishlist'),
+              },
+              {
+                key: 'spin',
+                title: 'Spin & Win',
+                sub: appliedCouponCode ? `Code: ${appliedCouponCode}` : 'Rewards & coupons',
+                icon: 'trophy-outline',
+                onPress: () => setSpinModalOpen(true),
+              },
+            ] as Array<{
+              key: string;
+              title: string;
+              sub: string;
+              icon: keyof typeof Ionicons.glyphMap;
+              featured?: boolean;
+              badgeCount?: number;
+              onPress: () => void;
+            }>
+          ).map((shortcut) => (
+            <TouchableOpacity
+              key={shortcut.key}
+              activeOpacity={0.82}
+              onPress={shortcut.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={shortcut.title}
+              style={[
+                styles.quickTile,
+                width >= 680 && styles.quickTileFourCol,
+                shortcut.featured && styles.quickTileFeatured,
+              ]}
+            >
+              <View
+                style={[
+                  styles.quickIconCircle,
+                  shortcut.featured && styles.quickIconCircleFeatured,
+                ]}
               >
-                <View style={styles.quadImgBox}>
-                  <Image source={tile.image} style={styles.quadImg} resizeMode="cover" />
-                </View>
-                <Text style={styles.quadTileTitle} numberOfLines={1}>
-                  {tile.title}
+                <Ionicons
+                  name={shortcut.icon}
+                  size={18}
+                  color={shortcut.featured ? COLORS.navy950 : COLORS.navy900}
+                />
+                {shortcut.badgeCount ? (
+                  <View style={styles.quickBadgeDot}>
+                    <Text style={styles.quickBadgeText}>
+                      {shortcut.badgeCount > 9 ? '9+' : shortcut.badgeCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              <View style={styles.quickTextWrap}>
+                <Text
+                  style={[
+                    styles.quickTileTitle,
+                    shortcut.featured && styles.quickTileTitleFeatured,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {shortcut.title}
                 </Text>
-                <Text style={styles.quadTileSub} numberOfLines={1}>
-                  {tile.sub}
+                <Text
+                  style={[
+                    styles.quickTileSub,
+                    shortcut.featured && styles.quickTileSubFeatured,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {shortcut.sub}
                 </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+              </View>
+            </TouchableOpacity>
+          ))}
         </View>
 
-        {/* Attractive Photo Quotes Spotlight */}
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onPress={() => openAction('quote')}
-          style={styles.photoQuoteCard}
-        >
-          <View style={styles.photoQuoteIconBox}>
-            <Ionicons name="camera" size={20} color={COLORS.navy950} />
-          </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <Text style={styles.photoQuoteEyebrow}>PHOTO QUOTES · FREE CUSTOM ESTIMATE</Text>
-            <Text style={styles.photoQuoteTitle}>Share Any Gift Photo or Instagram Reel</Text>
-            <Text style={styles.photoQuoteDesc}>
-              Upload a screenshot or video of a hamper you love — our designers craft it to match
-              &amp; send your price estimate on WhatsApp.
-            </Text>
-            <View style={styles.photoQuoteCtaRow}>
-              <View style={styles.photoQuoteBtn}>
-                <Text style={styles.photoQuoteBtnText}>Upload Photo &amp; Get Quote →</Text>
-              </View>
-            </View>
-          </View>
-        </TouchableOpacity>
+        {/* Amazon-Style High-Impact Studio Promotional Cards */}
+        <ShopStudioShowcase
+          items={CURATED_QUADS}
+          onSelectService={openAction}
+          onExploreAll={() => navigation.navigate('ShopTab', undefined)}
+        />
+
+        {/* Highlighted Photo Quotes Spotlight & Interactive Popup */}
+        <PhotoQuoteSpotlight onOpenQuote={() => openAction('quote')} />
 
         {/* Popular Gifts & Combos */}
         <View style={styles.sectionHeader}>
@@ -803,9 +818,9 @@ const styles = StyleSheet.create({
     gap: 9,
   },
   logoBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 11,
     backgroundColor: 'transparent',
     overflow: 'hidden',
     alignItems: 'center',
@@ -1036,15 +1051,44 @@ const styles = StyleSheet.create({
   saleTagText: { color: COLORS.navy950, fontSize: 10, fontWeight: '900' },
   saleHeadline: { flex: 1, color: COLORS.gold100, fontSize: 12, fontWeight: '600' },
 
-  quickGrid: { flexDirection: 'row', gap: 8 },
+  quickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 9,
+  },
+  quickGridFourCol: {
+    flexWrap: 'nowrap',
+    gap: 10,
+  },
   quickTile: {
-    flex: 1,
+    width: '48.6%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: COLORS.white,
     borderRadius: 14,
-    padding: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 10,
     borderWidth: 1,
     borderColor: COLORS.navy100,
-    alignItems: 'flex-start',
+    shadowColor: COLORS.navy950,
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+    position: 'relative',
+  },
+  quickTileFourCol: {
+    flex: 1,
+    width: undefined,
+  },
+  quickTileFeatured: {
+    backgroundColor: COLORS.gold50,
+    borderColor: COLORS.gold500,
+    borderWidth: 1.5,
+    shadowColor: COLORS.gold600,
+    shadowOpacity: 0.16,
   },
   quickIconCircle: {
     width: 34,
@@ -1055,12 +1099,55 @@ const styles = StyleSheet.create({
     borderColor: COLORS.gold100,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+    position: 'relative',
   },
-  quickTileTitle: { color: COLORS.navy900, fontWeight: '800', fontSize: 11, marginTop: 7 },
-  quickTileSub: { color: COLORS.slate500, fontSize: 10, marginTop: 1 },
-  spinQuickTile: {
-    backgroundColor: COLORS.navy900,
-    borderColor: COLORS.gold500,
+  quickIconCircleFeatured: {
+    backgroundColor: COLORS.gold500,
+    borderColor: COLORS.gold600,
+  },
+  quickBadgeDot: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.rose700,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
+  },
+  quickBadgeText: {
+    color: COLORS.white,
+    fontSize: 8.5,
+    fontWeight: '900',
+  },
+  quickTextWrap: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1.5,
+  },
+  quickTileTitle: {
+    color: COLORS.navy900,
+    fontWeight: '800',
+    fontSize: 12,
+    letterSpacing: -0.2,
+  },
+  quickTileTitleFeatured: {
+    color: COLORS.navy950,
+    fontWeight: '900',
+  },
+  quickTileSub: {
+    color: COLORS.slate500,
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  quickTileSubFeatured: {
+    color: COLORS.gold700,
+    fontWeight: '700',
   },
 
   quadSectionCard: {
@@ -1102,42 +1189,6 @@ const styles = StyleSheet.create({
   quadImg: { width: '100%', height: '100%' },
   quadTileTitle: { color: COLORS.navy900, fontSize: 12, fontWeight: '800', marginTop: 2 },
   quadTileSub: { color: COLORS.gold700, fontSize: 10, fontWeight: '700' },
-
-  photoQuoteCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    backgroundColor: COLORS.navy900,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.gold500,
-  },
-  photoQuoteIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.gold500,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  photoQuoteEyebrow: {
-    color: COLORS.gold400,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-  },
-  photoQuoteTitle: { color: COLORS.white, fontSize: 14, fontWeight: '800' },
-  photoQuoteDesc: { color: COLORS.slate200, fontSize: 11, lineHeight: 16 },
-  photoQuoteCtaRow: { flexDirection: 'row', marginTop: 6 },
-  photoQuoteBtn: {
-    backgroundColor: COLORS.gold500,
-    borderRadius: 9,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  photoQuoteBtnText: { color: COLORS.navy950, fontSize: 11, fontWeight: '900' },
 
   sectionHeader: {
     flexDirection: 'row',
