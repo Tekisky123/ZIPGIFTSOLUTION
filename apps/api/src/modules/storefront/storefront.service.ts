@@ -853,8 +853,66 @@ export const StorefrontService = {
         shipments: true,
         invoice: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+  },
+
+  async listCustomerOrdersPaginated(
+    userId: string,
+    params: { limit?: number; cursor?: string; page?: number },
+  ) {
+    const customerId = await this.getCustomerProfileId(userId);
+    const takeLimit = Math.min(Math.max(params.limit ?? 10, 1), 50);
+    const page = Math.max(params.page ?? 1, 1);
+
+    const [total, rows] = await Promise.all([
+      prisma.order.count({ where: { customerId, channel: 'ONLINE' } }),
+      prisma.order.findMany({
+        where: { customerId, channel: 'ONLINE' },
+        take: takeLimit + 1,
+        ...(params.cursor
+          ? { cursor: { id: params.cursor }, skip: 1 }
+          : page > 1
+            ? { skip: (page - 1) * takeLimit }
+            : {}),
+        include: {
+          items: {
+            include: {
+              variant: {
+                select: {
+                  product: {
+                    select: {
+                      slug: true,
+                      images: { take: 1, orderBy: { sortOrder: 'asc' }, select: { url: true } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          statusHistory: true,
+          shipments: true,
+          invoice: true,
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+    ]);
+
+    const hasMore = rows.length > takeLimit;
+    const items = hasMore ? rows.slice(0, takeLimit) : rows;
+    const nextCursor = hasMore && items.length > 0 ? items[items.length - 1]!.id : null;
+
+    return {
+      items,
+      meta: {
+        page,
+        limit: takeLimit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / takeLimit)),
+        hasMore,
+        nextCursor,
+      },
+    };
   },
 
   async trackOrder(orderNumber: string, phone?: string, viewerUserId?: string) {
