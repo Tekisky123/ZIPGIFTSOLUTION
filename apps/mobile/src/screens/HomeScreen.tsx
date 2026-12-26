@@ -410,10 +410,10 @@ export function HomeScreen({ navigation }: Props) {
                   style={styles.storyItem}
                 >
                   <View style={styles.storyCircle}>
-                    {localImg ? (
-                      <Image source={localImg} style={styles.storyImg} resizeMode="cover" />
-                    ) : remoteImg ? (
+                    {remoteImg ? (
                       <Image source={{ uri: remoteImg }} style={styles.storyImg} resizeMode="cover" />
+                    ) : localImg ? (
+                      <Image source={localImg} style={styles.storyImg} resizeMode="cover" />
                     ) : (
                       <Ionicons name="gift-outline" size={22} color={COLORS.navy700} />
                     )}
@@ -750,10 +750,10 @@ export function HomeScreen({ navigation }: Props) {
                 style={[styles.deptCard, isWide && { width: '32%' }]}
               >
                 <View style={styles.deptImgBox}>
-                  {localImg ? (
-                    <Image source={localImg} style={styles.deptImg} resizeMode="cover" />
-                  ) : remoteImg ? (
+                  {remoteImg ? (
                     <Image source={{ uri: remoteImg }} style={styles.deptImg} resizeMode="cover" />
+                  ) : localImg ? (
+                    <Image source={localImg} style={styles.deptImg} resizeMode="cover" />
                   ) : (
                     <View style={styles.deptArtwork}>
                       <Ionicons name="gift" size={26} color={COLORS.gold400} />

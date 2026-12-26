@@ -14,7 +14,8 @@ for (const candidate of [
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  API_PORT: z.coerce.number().int().positive().default(4000),
+  PORT: z.coerce.number().int().positive().optional(),
+  API_PORT: z.coerce.number().int().positive().optional(),
   API_HOST: z.string().default('0.0.0.0'),
   DATABASE_URL: z
     .string()
@@ -68,6 +69,7 @@ if (!process.env.DATABASE_URL) {
 
 export const env = {
   ...parsed.data,
+  API_PORT: parsed.data.API_PORT ?? parsed.data.PORT ?? 4000,
   corsOrigins: parsed.data.CORS_ALLOWED_ORIGINS.split(',')
     .map((o) => o.trim())
     .filter(Boolean),
