@@ -20,6 +20,7 @@ import { AiGiftStudioSection } from '../components/AiGiftStudioSection';
 import { type PromoBannerSlide } from '../components/AnimatedPromoBannerScene';
 import { AnimatedPromoCarousel } from '../components/AnimatedPromoCarousel';
 import { AppTextInput as TextInput } from '../components/AppTextInput';
+import { MagicalGiftingOverlay } from '../components/MagicalGiftingOverlay';
 import { PhotoQuoteSpotlight } from '../components/PhotoQuoteSpotlight';
 import { ShopStudioShowcase, type StudioServiceItem } from '../components/ShopStudioShowcase';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
@@ -432,6 +433,7 @@ export function HomeScreen({ navigation }: Props) {
             const { y, height } = e.nativeEvent.layout;
             setBannerBounds({ y, height });
           }}
+          style={{ position: 'relative' }}
         >
           <AnimatedPromoCarousel
             slides={HERO_SLIDES}
@@ -439,6 +441,7 @@ export function HomeScreen({ navigation }: Props) {
             onSelectTarget={openAction}
             height={isWide ? 242 : 216}
           />
+          <MagicalGiftingOverlay isActive={bannerVisible} />
         </View>
 
         {/* Live Deals Ticker */}
