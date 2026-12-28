@@ -6,7 +6,16 @@ export const createCategorySchema = z.object({
   name: z.string().trim().min(2).max(100),
   slug: z.string().trim().min(2).max(120).optional(),
   description: z.string().trim().max(500).optional(),
-  imageUrl: z.string().url().optional(),
+  imageUrl: z
+    .string()
+    .trim()
+    .min(1)
+    .refine(
+      (v) => v.startsWith('http://') || v.startsWith('https://') || v.startsWith('/'),
+      'Must be a valid image URL or path'
+    )
+    .nullable()
+    .optional(),
   sortOrder: z.coerce.number().int().min(0).default(0),
   isActive: z.boolean().default(true),
 });

@@ -20,6 +20,7 @@ import { AiGiftStudioSection } from '../components/AiGiftStudioSection';
 import { type PromoBannerSlide } from '../components/AnimatedPromoBannerScene';
 import { AnimatedPromoCarousel } from '../components/AnimatedPromoCarousel';
 import { AppTextInput as TextInput } from '../components/AppTextInput';
+import { MagicalGiftingOverlay } from '../components/MagicalGiftingOverlay';
 import { PhotoQuoteSpotlight } from '../components/PhotoQuoteSpotlight';
 import { ShopStudioShowcase, type StudioServiceItem } from '../components/ShopStudioShowcase';
 import { formatApiError, mobileApiFetch, resolveMediaUrl } from '../lib/api';
@@ -409,10 +410,10 @@ export function HomeScreen({ navigation }: Props) {
                   style={styles.storyItem}
                 >
                   <View style={styles.storyCircle}>
-                    {localImg ? (
-                      <Image source={localImg} style={styles.storyImg} resizeMode="cover" />
-                    ) : remoteImg ? (
+                    {remoteImg ? (
                       <Image source={{ uri: remoteImg }} style={styles.storyImg} resizeMode="cover" />
+                    ) : localImg ? (
+                      <Image source={localImg} style={styles.storyImg} resizeMode="cover" />
                     ) : (
                       <Ionicons name="gift-outline" size={22} color={COLORS.navy700} />
                     )}
@@ -432,6 +433,7 @@ export function HomeScreen({ navigation }: Props) {
             const { y, height } = e.nativeEvent.layout;
             setBannerBounds({ y, height });
           }}
+          style={{ position: 'relative' }}
         >
           <AnimatedPromoCarousel
             slides={HERO_SLIDES}
@@ -439,6 +441,7 @@ export function HomeScreen({ navigation }: Props) {
             onSelectTarget={openAction}
             height={isWide ? 242 : 216}
           />
+          <MagicalGiftingOverlay isActive={bannerVisible} />
         </View>
 
         {/* Live Deals Ticker */}
@@ -747,10 +750,10 @@ export function HomeScreen({ navigation }: Props) {
                 style={[styles.deptCard, isWide && { width: '32%' }]}
               >
                 <View style={styles.deptImgBox}>
-                  {localImg ? (
-                    <Image source={localImg} style={styles.deptImg} resizeMode="cover" />
-                  ) : remoteImg ? (
+                  {remoteImg ? (
                     <Image source={{ uri: remoteImg }} style={styles.deptImg} resizeMode="cover" />
+                  ) : localImg ? (
+                    <Image source={localImg} style={styles.deptImg} resizeMode="cover" />
                   ) : (
                     <View style={styles.deptArtwork}>
                       <Ionicons name="gift" size={26} color={COLORS.gold400} />

@@ -284,7 +284,7 @@ catalogRouter.post(
   validateRequest({
     body: z.object({
       dataUrl: z.string().min(20),
-      folder: z.enum(['products', 'receipts']).default('products'),
+      folder: z.enum(['products', 'categories', 'receipts']).default('products'),
     }),
   }),
   async (req, res, next) => {

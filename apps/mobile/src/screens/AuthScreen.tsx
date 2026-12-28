@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
   Image,
   Modal,
   Platform,
@@ -17,6 +19,7 @@ import { AppTextInput as TextInput } from '../components/AppTextInput';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AddressLocationPicker, AddressTypeChips } from '../components/AddressLocationPicker';
+import { WelcomeVideoExperience } from '../components/WelcomeVideoExperience';
 import { formatApiError, mobileApiFetch } from '../lib/api';
 import { GS_BRAND_LOGO, HERO_BANNER_IMAGES } from '../lib/banners';
 import type { RootStackParamList } from '../navigation/types';
@@ -60,6 +63,11 @@ export function AuthScreen({ navigation, route }: Props) {
   const currentApi = useMobileAuthStore((s) => s.apiBaseUrl);
   const setApiBaseUrl = useMobileAuthStore((s) => s.setApiBaseUrl);
 
+  const [showWelcome, setShowWelcome] = useState(() => !route.params?.returnToCheckout);
+  const authFade = useRef(
+    new Animated.Value(route.params?.returnToCheckout ? 1 : 0),
+  ).current;
+
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState('');
@@ -84,6 +92,36 @@ export function AuthScreen({ navigation, route }: Props) {
 
   const selectedState =
     MOBILE_INDIAN_STATES.find((s) => s.code === stateCode) ?? MOBILE_INDIAN_STATES[0]!;
+
+  useLayoutEffect(() => {
+    navigation.setOptions({ headerShown: !showWelcome });
+  }, [navigation, showWelcome]);
+
+  function handleStartFromWelcome(initialMode: 'login' | 'register' = 'login') {
+    setMode(initialMode);
+    setResetRequested(false);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setShowWelcome(false);
+    authFade.setValue(0);
+    Animated.timing(authFade, {
+      toValue: 1,
+      duration: 280,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }
+
+  function handleSkipWelcome() {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainTabs', params: { screen: 'HomeTab' } }],
+      });
+    }
+  }
 
   function showError(title: string, message: string) {
     setErrorMsg(message);
@@ -331,15 +369,29 @@ export function AuthScreen({ navigation, route }: Props) {
             </View>
             <Text style={styles.brandChipText}>Gift Solution Online</Text>
           </View>
-          <View style={styles.occasionPill}>
-            <Ionicons name="sparkles" size={11} color={COLORS.navy950} />
-            <Text style={styles.occasionPillText}>Curated Gifting</Text>
-          </View>
+          {!route.params?.returnToCheckout ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                authFade.setValue(0);
+                setShowWelcome(true);
+              }}
+              style={styles.occasionPill}
+            >
+              <Ionicons name="videocam-outline" size={11} color={COLORS.navy950} />
+              <Text style={styles.occasionPillText}>Welcome</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.occasionPill}>
+              <Ionicons name="sparkles" size={11} color={COLORS.navy950} />
+              <Text style={styles.occasionPillText}>Curated Gifting</Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.heroCopy}>
           <Text style={styles.heroTitle}>Welcome to Gift Solution</Text>
-          <Text style={styles.heroSubtitle}>Gifts for Every Occasion</Text>
+          <Text style={styles.heroSubtitle}>Gift for every occasion.</Text>
           {route.params?.returnToCheckout ? (
             <View style={styles.checkoutNoticePill}>
               <Ionicons name="bag-check-outline" size={13} color={COLORS.gold400} />
@@ -353,8 +405,18 @@ export function AuthScreen({ navigation, route }: Props) {
     </View>
   );
 
+  if (showWelcome) {
+    return (
+      <WelcomeVideoExperience
+        onStart={handleStartFromWelcome}
+        onSkip={handleSkipWelcome}
+      />
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+    <Animated.View style={{ flex: 1, opacity: authFade }}>
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <ScrollView
         contentContainerStyle={[styles.scroll, isWide && styles.scrollWide]}
         keyboardShouldPersistTaps="handled"
@@ -922,6 +984,7 @@ export function AuthScreen({ navigation, route }: Props) {
         </View>
       </Modal>
     </SafeAreaView>
+    </Animated.View>
   );
 }
 

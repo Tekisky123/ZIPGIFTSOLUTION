@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { resolveMediaUrl } from '../lib/api';
 import { DEPARTMENT_IMAGES } from '../lib/banners';
 import { COLORS } from '../theme/colors';
 import type { MobileCategory } from '../types/catalog';
@@ -323,7 +324,8 @@ export function CategoryFilterBar({
                   </Text>
                   {mainDepartments.map((dept) => {
                     const focused = activeRailKey === dept.id;
-                    const thumb = DEPARTMENT_IMAGES[dept.slug];
+                    const remoteThumb = resolveMediaUrl(dept.imageUrl);
+                    const localThumb = DEPARTMENT_IMAGES[dept.slug];
                     return (
                       <TouchableOpacity
                         key={dept.id}
@@ -335,8 +337,10 @@ export function CategoryFilterBar({
                         ]}
                       >
                         {focused ? <View style={styles.railActiveBar} /> : null}
-                        {thumb ? (
-                          <Image source={thumb} style={styles.railThumb} resizeMode="cover" />
+                        {remoteThumb ? (
+                          <Image source={{ uri: remoteThumb }} style={styles.railThumb} resizeMode="cover" />
+                        ) : localThumb ? (
+                          <Image source={localThumb} style={styles.railThumb} resizeMode="cover" />
                         ) : (
                           <View style={styles.railThumbPlaceholder}>
                             <Ionicons name="gift-outline" size={15} color={COLORS.navy700} />
@@ -431,10 +435,15 @@ export function CategoryFilterBar({
                     </>
                   ) : focusedDepartment ? (
                     <>
-                      {DEPARTMENT_IMAGES[focusedDepartment.slug] ? (
+                      {resolveMediaUrl(focusedDepartment.imageUrl) ||
+                      DEPARTMENT_IMAGES[focusedDepartment.slug] ? (
                         <View style={styles.deptHero}>
                           <Image
-                            source={DEPARTMENT_IMAGES[focusedDepartment.slug]}
+                            source={
+                              resolveMediaUrl(focusedDepartment.imageUrl)
+                                ? { uri: resolveMediaUrl(focusedDepartment.imageUrl)! }
+                                : DEPARTMENT_IMAGES[focusedDepartment.slug]
+                            }
                             style={styles.deptHeroImg}
                             resizeMode="cover"
                           />
