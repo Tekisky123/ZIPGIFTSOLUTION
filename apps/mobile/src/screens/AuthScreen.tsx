@@ -69,6 +69,7 @@ export function AuthScreen({ navigation, route }: Props) {
   ).current;
 
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [staffLoginMode, setStaffLoginMode] = useState(false);
   const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [phone, setPhone] = useState('');
@@ -263,7 +264,7 @@ export function AuthScreen({ navigation, route }: Props) {
           body: JSON.stringify({
             identifier: identifier.trim(),
             password,
-            portal: 'STOREFRONT',
+            portal: staffLoginMode ? 'ADMIN' : 'STOREFRONT',
           }),
         });
         if (!res.success || !res.data) {
@@ -271,7 +272,9 @@ export function AuthScreen({ navigation, route }: Props) {
           return;
         }
         await setSession(res.data);
-        await syncWishlist();
+        if (res.data.user.userType === 'CUSTOMER') {
+          await syncWishlist();
+        }
       } else {
         const cleanPhone = phone.replace(/\D/g, '').slice(-10);
         const res = await mobileApiFetch<{
@@ -309,6 +312,11 @@ export function AuthScreen({ navigation, route }: Props) {
 
       if (route.params?.returnToCheckout) {
         navigation.replace('Checkout');
+      } else if (staffLoginMode) {
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'MainTabs', params: { screen: 'AccountTab' } }],
+        });
       } else {
         navigation.reset({
           index: 0,
@@ -460,9 +468,36 @@ export function AuthScreen({ navigation, route }: Props) {
             <View style={styles.card}>
               {mode === 'login' ? (
                 <View style={styles.formHeader}>
-                  <Text style={styles.formTitle}>Sign in to your account</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <Text style={styles.formTitle}>
+                      {staffLoginMode ? 'Staff & Inventory Sign In' : 'Sign in to your account'}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => setStaffLoginMode((v) => !v)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 999,
+                        backgroundColor: staffLoginMode ? COLORS.navy900 : COLORS.navy50,
+                        borderWidth: 1,
+                        borderColor: staffLoginMode ? COLORS.gold400 : COLORS.navy100,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: '800',
+                          color: staffLoginMode ? COLORS.gold400 : COLORS.navy900,
+                        }}
+                      >
+                        {staffLoginMode ? 'Staff Mode ✓' : 'Staff Login'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                   <Text style={styles.formSub}>
-                    Track orders, manage saved addresses &amp; unlock member offers
+                    {staffLoginMode
+                      ? 'Quick Add products, print Code 128 barcodes & manage inventory'
+                      : 'Track orders, manage saved addresses & unlock member offers'}
                   </Text>
                 </View>
               ) : mode === 'register' ? (

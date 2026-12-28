@@ -1,7 +1,8 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
-import { PERMISSIONS, PORTALS } from '@gso/shared';
+import { canViewPurchaseCost, PERMISSIONS, PORTALS } from '@gso/shared';
 import {
+  barcodeLabelsPdfSchema,
   bulkCreateProductsSchema,
   bulkPriceUpdateSchema,
   catalogFilterQuerySchema,
@@ -9,15 +10,24 @@ import {
   createCategorySchema,
   createGstSlabSchema,
   createProductSchema,
+  quickAddProductSchema,
+  quickDuplicatesQuerySchema,
+  quickSuggestSchema,
   updateCategorySchema,
   updateProductSchema,
   updateVariantSchema,
   uuidSchema,
 } from '@gso/validations';
 import { MediaStorageService } from '../../integrations/storage.js';
-import { authenticate, requirePermission, requirePortal } from '../../middleware/auth.js';
+import {
+  authenticate,
+  optionalAuthenticate,
+  requirePermission,
+  requirePortal,
+} from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { CatalogBulkService } from './catalog.bulk.js';
+import { CatalogQuickService, sanitizeProductCostFields } from './catalog.quick.service.js';
 import { CatalogService } from './catalog.service.js';
 
 export const catalogRouter: Router = Router();
@@ -52,12 +62,19 @@ catalogRouter.get('/gst-slabs', async (_req, res, next) => {
 
 catalogRouter.get(
   '/products',
+  optionalAuthenticate,
   validateRequest({ query: catalogFilterQuerySchema }),
   async (req, res, next) => {
     try {
       const q = req.query as unknown as z.infer<typeof catalogFilterQuerySchema>;
       const result = await CatalogService.listProducts(q);
-      res.status(200).json({ success: true, data: result.items, meta: result.meta });
+      const allowCost = Boolean(
+        req.auth && canViewPurchaseCost(req.auth.permissions, req.auth.roles)
+      );
+      const safeItems = result.items.map((item) =>
+        sanitizeProductCostFields(item as unknown as { variants?: Array<Record<string, unknown>> }, allowCost)
+      );
+      res.status(200).json({ success: true, data: safeItems, meta: result.meta });
     } catch (err) {
       next(err);
     }
@@ -66,20 +83,39 @@ catalogRouter.get(
 
 catalogRouter.get(
   '/products/:id',
+  optionalAuthenticate,
   validateRequest({ params: z.object({ id: uuidSchema }) }),
   async (req, res, next) => {
     try {
       const product = await CatalogService.getProductById(String(req.params.id));
-      res.status(200).json({ success: true, data: product });
+      const allowCost = Boolean(
+        req.auth && canViewPurchaseCost(req.auth.permissions, req.auth.roles)
+      );
+      res.status(200).json({
+        success: true,
+        data: sanitizeProductCostFields(
+          product as unknown as { variants?: Array<Record<string, unknown>> },
+          allowCost
+        ),
+      });
     } catch (err) {
       next(err);
     }
   }
 );
 
-catalogRouter.get('/barcodes/lookup/:code', async (req, res, next) => {
+catalogRouter.get('/barcodes/lookup/:code', optionalAuthenticate, async (req, res, next) => {
   try {
     const data = await CatalogService.lookupBarcode(String(req.params.code));
+    const allowCost = Boolean(
+      req.auth && canViewPurchaseCost(req.auth.permissions, req.auth.roles)
+    );
+    if (!allowCost && data.variant) {
+      const sanitizedVariant = { ...(data.variant as unknown as Record<string, unknown>) };
+      delete sanitizedVariant.purchasePrice;
+      res.status(200).json({ success: true, data: { ...data, variant: sanitizedVariant } });
+      return;
+    }
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -166,6 +202,62 @@ catalogRouter.post(
     try {
       const created = await CatalogService.createGstSlab(req.body);
       res.status(201).json({ success: true, data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/quick-suggest',
+  authenticate,
+  requirePortal(PORTALS.ADMIN, PORTALS.POS),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ body: quickSuggestSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await CatalogQuickService.suggestFromPhoto(req.body);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.get(
+  '/quick-duplicates',
+  authenticate,
+  requirePortal(PORTALS.ADMIN, PORTALS.POS),
+  requirePermission(PERMISSIONS.CATALOG_WRITE, PERMISSIONS.INVENTORY_ADJUST),
+  validateRequest({ query: quickDuplicatesQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const q = req.query as unknown as z.infer<typeof quickDuplicatesQuerySchema>;
+      const allowCost = canViewPurchaseCost(req.auth!.permissions, req.auth!.roles);
+      const data = await CatalogQuickService.findDuplicates(q, allowCost);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+catalogRouter.post(
+  '/quick-add',
+  authenticate,
+  requirePortal(PORTALS.ADMIN, PORTALS.POS),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ body: quickAddProductSchema }),
+  async (req, res, next) => {
+    try {
+      const allowCost = canViewPurchaseCost(req.auth!.permissions, req.auth!.roles);
+      const data = await CatalogQuickService.quickAddProduct(
+        req.body,
+        req.auth!.sub,
+        allowCost,
+        req.ip
+      );
+      res.status(data.duplicateSkipped ? 200 : 201).json({ success: true, data });
     } catch (err) {
       next(err);
     }
@@ -279,7 +371,7 @@ catalogRouter.post(
 catalogRouter.post(
   '/media/upload',
   authenticate,
-  requirePortal(PORTALS.ADMIN),
+  requirePortal(PORTALS.ADMIN, PORTALS.POS),
   requirePermission(PERMISSIONS.CATALOG_WRITE),
   validateRequest({
     body: z.object({
@@ -356,20 +448,12 @@ catalogRouter.get(
 catalogRouter.post(
   '/labels/pdf',
   authenticate,
-  requirePortal(PORTALS.ADMIN),
-  requirePermission(PERMISSIONS.CATALOG_READ),
-  validateRequest({
-    body: z.object({
-      variantIds: z.array(uuidSchema).min(1).max(100),
-      copies: z.coerce.number().int().min(1).max(60).default(1),
-    }),
-  }),
+  requirePortal(PORTALS.ADMIN, PORTALS.POS),
+  requirePermission(PERMISSIONS.CATALOG_READ, PERMISSIONS.POS_OPERATE),
+  validateRequest({ body: barcodeLabelsPdfSchema }),
   async (req, res, next) => {
     try {
-      const pdf = await CatalogBulkService.generateBarcodeLabelsPdf(
-        req.body.variantIds,
-        req.body.copies
-      );
+      const pdf = await CatalogBulkService.generateBarcodeLabelsPdf(req.body);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', 'inline; filename="barcode-labels.pdf"');
       res.status(200).send(pdf);

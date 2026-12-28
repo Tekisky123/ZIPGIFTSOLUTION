@@ -142,6 +142,89 @@ export const catalogFilterQuerySchema = paginationQuerySchema.extend({
     .optional(),
 });
 
+export const quickSuggestSchema = z.object({
+  fileName: z.string().trim().max(260).optional(),
+  imageUrl: z.string().trim().max(1000).optional(),
+  dataUrl: z.string().max(6_000_000).optional(),
+});
+
+export const quickDuplicatesQuerySchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  color: z.string().trim().max(50).optional(),
+  size: z.string().trim().max(50).optional(),
+  sku: z.string().trim().max(64).optional(),
+  barcode: z.string().trim().max(64).optional(),
+});
+
+export const quickVariantInputSchema = z.object({
+  variantName: z.string().trim().min(1).max(120).optional(),
+  color: z.string().trim().max(50).optional(),
+  size: z.string().trim().max(50).optional(),
+  design: z.string().trim().max(60).optional(),
+  attributes: z.record(z.unknown()).optional(),
+  purchasePrice: moneyAmountSchema.default(0),
+  mrp: moneyAmountSchema.optional(),
+  sellingPrice: z.coerce.number().positive('Selling price must be greater than zero'),
+  quantity: z.coerce.number().int().min(0).max(100000).default(0),
+  lowStockThreshold: z.coerce.number().min(0).default(5),
+});
+
+export const quickAddProductSchema = z.object({
+  name: z.string().trim().min(2).max(200),
+  categoryId: uuidSchema,
+  gstSlabId: uuidSchema.optional(),
+  openingStockBranchId: uuidSchema.optional(),
+  shortDescription: z.string().trim().max(500).optional(),
+  imageUrl: z
+    .string()
+    .trim()
+    .min(1)
+    .refine(
+      (v) => v.startsWith('http://') || v.startsWith('https://') || v.startsWith('/'),
+      'Must be a valid image URL or path'
+    )
+    .optional(),
+  isCustomizable: z.boolean().default(false),
+  allowDuplicate: z.boolean().default(false),
+  idempotencyKey: z.string().trim().min(4).max(80).optional(),
+  variants: z.array(quickVariantInputSchema).min(1).max(50),
+});
+
+export const LABEL_PRINT_PRESETS = [
+  'A4_3X8',
+  'A4_4X10',
+  'A4_5X13',
+  'A4_CUSTOM',
+  'THERMAL_50X25',
+  'THERMAL_38X25',
+] as const;
+
+export const barcodeLabelsPdfSchema = z
+  .object({
+    variantIds: z.array(uuidSchema).min(1).max(100).optional(),
+    copies: z.coerce.number().int().min(1).max(500).default(1),
+    items: z
+      .array(
+        z.object({
+          variantId: uuidSchema,
+          copies: z.coerce.number().int().min(1).max(500).default(1),
+        })
+      )
+      .min(1)
+      .max(100)
+      .optional(),
+    preset: z.enum(LABEL_PRINT_PRESETS).default('A4_3X8'),
+    showPrice: z.boolean().default(true),
+    priceType: z.enum(['SELLING', 'MRP']).default('SELLING'),
+    showCutLines: z.boolean().default(true),
+    columns: z.coerce.number().int().min(1).max(6).optional(),
+    rows: z.coerce.number().int().min(1).max(16).optional(),
+  })
+  .refine(
+    (v) => (v.variantIds && v.variantIds.length > 0) || (v.items && v.items.length > 0),
+    'Specify variantIds or items to print'
+  );
+
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 export type CreateBrandInput = z.infer<typeof createBrandSchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
@@ -149,3 +232,7 @@ export type BulkCreateProductsInput = z.infer<typeof bulkCreateProductsSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 export type UpdateVariantInput = z.infer<typeof updateVariantSchema>;
 export type BulkPriceUpdateInput = z.infer<typeof bulkPriceUpdateSchema>;
+export type QuickSuggestInput = z.infer<typeof quickSuggestSchema>;
+export type QuickDuplicatesQuery = z.infer<typeof quickDuplicatesQuerySchema>;
+export type QuickAddProductInput = z.infer<typeof quickAddProductSchema>;
+export type BarcodeLabelsPdfInput = z.infer<typeof barcodeLabelsPdfSchema>;

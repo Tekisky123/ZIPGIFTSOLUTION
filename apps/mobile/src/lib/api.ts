@@ -119,7 +119,10 @@ export async function mobileApiFetch<T>(
           'Content-Type': 'application/json',
           'X-Client-Platform': 'mobile',
         },
-        body: JSON.stringify({ portal: 'STOREFRONT', refreshToken: state.refreshToken }),
+        body: JSON.stringify({
+          portal: state.user?.userType === 'STAFF' ? 'ADMIN' : 'STOREFRONT',
+          refreshToken: state.refreshToken,
+        }),
       });
 
       if (refreshRes.ok) {
@@ -144,4 +147,30 @@ export async function mobileApiFetch<T>(
   }
 
   return parseJsonSafely<T>(res);
+}
+
+export async function mobileFetchBlob(
+  path: string,
+  options: RequestInit = {},
+): Promise<{ ok: true; blob: Blob } | { ok: false; message: string }> {
+  const state = useMobileAuthStore.getState();
+  const headers = new Headers(options.headers);
+  headers.set('X-Client-Platform', 'mobile');
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (state.accessToken) {
+    headers.set('Authorization', `Bearer ${state.accessToken}`);
+  }
+  try {
+    const res = await fetch(`${state.apiBaseUrl}${path}`, { ...options, headers });
+    if (!res.ok) {
+      const parsed = await parseJsonSafely<unknown>(res);
+      return { ok: false, message: formatApiError(parsed.error, 'Request failed') };
+    }
+    const blob = await res.blob();
+    return { ok: true, blob };
+  } catch {
+    return { ok: false, message: 'Network error while downloading PDF' };
+  }
 }

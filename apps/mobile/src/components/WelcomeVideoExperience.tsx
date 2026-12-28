@@ -192,6 +192,14 @@ export function WelcomeVideoExperience({ onStart, onSkip }: WelcomeVideoExperien
         } as object)
       : undefined;
 
+  const webGradientScrimStyle =
+    Platform.OS === 'web'
+      ? ({
+          backgroundImage:
+            'linear-gradient(180deg, rgba(4, 12, 28, 0.52) 0%, rgba(4, 12, 28, 0.08) 18%, rgba(4, 12, 28, 0) 34%, rgba(4, 12, 28, 0) 56%, rgba(4, 12, 28, 0.66) 100%)',
+        } as object)
+      : undefined;
+
   return (
     <View style={styles.root}>
       {/* Static luxury gifting backdrop (renders instantaneously & acts as error fallback) */}
@@ -220,10 +228,15 @@ export function WelcomeVideoExperience({ onStart, onSkip }: WelcomeVideoExperien
         </Animated.View>
       ) : null}
 
-      {/* Cinematic navy-and-gold gradient scrim layers */}
-      <View pointerEvents="none" style={styles.topScrim} />
-      <View pointerEvents="none" style={styles.midGlow} />
-      <View pointerEvents="none" style={styles.bottomScrim} />
+      {/* Smooth seamless gradient scrim (no overlapping horizontal bands) */}
+      {Platform.OS === 'web' ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, webGradientScrimStyle]} />
+      ) : (
+        <>
+          <View pointerEvents="none" style={styles.topScrimNative} />
+          <View pointerEvents="none" style={styles.bottomScrimNative} />
+        </>
+      )}
 
       <SafeAreaView style={styles.safeOverlay} edges={['top', 'bottom']}>
         {/* Top brand lockup & Skip button */}
@@ -257,10 +270,12 @@ export function WelcomeVideoExperience({ onStart, onSkip }: WelcomeVideoExperien
 
         {/* Ambient centerpiece luxury ribbon highlight */}
         <View style={styles.centerSpacer}>
-          <View style={styles.ambientTag}>
-            <Ionicons name="gift" size={13} color={COLORS.gold400} />
-            <Text style={styles.ambientTagText}>HAMPERS · KEEPSAKES · VENUE DECOR</Text>
-          </View>
+          {height >= 580 ? (
+            <View style={styles.ambientTag}>
+              <Ionicons name="gift" size={13} color={COLORS.gold400} />
+              <Text style={styles.ambientTagText}>HAMPERS · KEEPSAKES · VENUE DECOR</Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Bottom Glassmorphism Panel */}
@@ -355,29 +370,21 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
   },
-  topScrim: {
+  topScrimNative: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: 170,
-    backgroundColor: 'rgba(4, 14, 34, 0.62)',
+    height: 112,
+    backgroundColor: 'rgba(4, 14, 34, 0.34)',
   },
-  midGlow: {
-    position: 'absolute',
-    top: '22%',
-    left: 0,
-    right: 0,
-    bottom: '32%',
-    backgroundColor: 'rgba(10, 26, 54, 0.24)',
-  },
-  bottomScrim: {
+  bottomScrimNative: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: '58%',
-    backgroundColor: 'rgba(4, 14, 34, 0.72)',
+    height: 250,
+    backgroundColor: 'rgba(4, 14, 34, 0.44)',
   },
   safeOverlay: {
     flex: 1,

@@ -39,6 +39,28 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   }
 }
 
+/**
+ * Populates `req.auth` when a valid non-revoked Bearer token is supplied,
+ * without rejecting unauthenticated public requests.
+ */
+export async function optionalAuthenticate(req: Request, _res: Response, next: NextFunction) {
+  try {
+    const authHeader = req.header('authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return next();
+    }
+    const token = authHeader.slice(7).trim();
+    const payload = verifyAccessToken(token);
+    const revoked = await SessionRevocationStore.isRevoked(payload.sessionId);
+    if (!revoked) {
+      req.auth = payload;
+    }
+  } catch {
+    // Public route continues unauthenticated if optional token is invalid/expired
+  }
+  next();
+}
+
 export function requirePortal(...allowedPortals: PortalCode[]) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.auth) {

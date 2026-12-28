@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { canViewPurchaseCost } from '@gso/shared';
 import { BrandLogo, StatusBadge } from '@gso/ui';
+import { BarcodePrintModal, type PrintableVariantItem } from '../../components/BarcodePrintModal';
 import { PaginationBar } from '../../components/PaginationBar';
 import { apiFetch } from '../../lib/api';
 import { useAdminAuthStore } from '../../stores/auth-store';
@@ -22,7 +24,9 @@ interface BalanceRow {
     id: string;
     sku: string;
     variantName: string;
+    sellingPrice: string;
     product: { name: string };
+    barcodes?: Array<{ barcode: string }>;
   };
 }
 
@@ -67,6 +71,7 @@ interface CatalogProductVariantOption {
 
 export default function AdminInventoryPage() {
   const user = useAdminAuthStore((s) => s.user);
+  const allowCost = canViewPurchaseCost(user?.permissions ?? [], user?.roles ?? []);
   const [tab, setTab] = useState<'balances' | 'restock' | 'ledger'>('balances');
   const [balances, setBalances] = useState<BalanceRow[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
@@ -95,6 +100,10 @@ export default function AdminInventoryPage() {
   >('PHYSICAL_COUNT');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [printItems, setPrintItems] = useState<PrintableVariantItem[] | null>(null);
+  const [receiveRequestId, setReceiveRequestId] = useState(() =>
+    typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `rcv-${Date.now()}`
+  );
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -238,27 +247,29 @@ export default function AdminInventoryPage() {
     setSubmitting(true);
     try {
       if (actionMode === 'ADD_STOCK') {
-        const res = await apiFetch<{ referenceCode: string }>('/inventory/opening-stock', {
+        const res = await apiFetch<{ referenceCode: string; availableQty: number }>('/inventory/receive', {
           method: 'POST',
           body: JSON.stringify({
             branchId,
             warehouseId,
-            notes: notes.trim() || `Restocked via Admin Inventory (${selectedVariant?.sku ?? ''})`,
-            items: [
-              {
-                variantId,
-                quantity: qtyNum,
-                unitCost: Math.max(0, Number(unitCost) || 0),
-              },
-            ],
+            variantId,
+            quantity: qtyNum,
+            ...(allowCost ? { unitCost: Math.max(0, Number(unitCost) || 0) } : {}),
+            idempotencyKey: receiveRequestId,
+            notes: notes.trim() || `Received stock via Admin Inventory (${selectedVariant?.sku ?? ''})`,
           }),
         });
         if (!res.success || !res.data) {
           setError(res.error?.message ?? 'Failed to add stock');
           return;
         }
+        setReceiveRequestId(
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `rcv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+        );
         setSuccessMsg(
-          `Added +${qtyNum} units of ${selectedVariant?.productName ?? 'item'} to inventory (Ledger Ref: ${res.data.referenceCode}). Now active in Catalog, Storefront & POS!`,
+          `Received +${qtyNum} units of ${selectedVariant?.productName ?? 'item'} (Available: ${res.data.availableQty} · Ref: ${res.data.referenceCode}). Synced to Storefront & POS!`,
         );
       } else {
         const res = await apiFetch<{ adjustmentNo: string }>('/inventory/adjustments', {
@@ -334,12 +345,14 @@ export default function AdminInventoryPage() {
                 <div className="text-xs text-slate-500">Total Units On Hand</div>
                 <div className="mt-1 text-2xl font-bold text-slate-900">{valuation.totalUnits}</div>
               </div>
-              <div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-                <div className="text-xs text-slate-500">Stock Valuation (Cost)</div>
-                <div className="mt-1 text-2xl font-bold text-slate-900">
-                  ₹{valuation.totalCostValue.toLocaleString('en-IN')}
+              {allowCost ? (
+                <div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                  <div className="text-xs text-slate-500">Stock Valuation (Cost)</div>
+                  <div className="mt-1 text-2xl font-bold text-slate-900">
+                    ₹{(valuation.totalCostValue ?? 0).toLocaleString('en-IN')}
+                  </div>
                 </div>
-              </div>
+              ) : null}
               <div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
                 <div className="text-xs text-slate-500">Retail Value</div>
                 <div className="mt-1 text-2xl font-bold text-slate-900">
@@ -529,18 +542,20 @@ export default function AdminInventoryPage() {
                 </label>
 
                 {actionMode === 'ADD_STOCK' ? (
-                  <label className="space-y-1 text-xs font-semibold text-navy-900">
-                    <span>Purchase / Landed Cost per Unit (₹) *</span>
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      required
-                      value={unitCost}
-                      onChange={(e) => setUnitCost(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                    />
-                  </label>
+                  allowCost ? (
+                    <label className="space-y-1 text-xs font-semibold text-navy-900">
+                      <span>Purchase / Landed Cost per Unit (₹) *</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        required
+                        value={unitCost}
+                        onChange={(e) => setUnitCost(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                      />
+                    </label>
+                  ) : null
                 ) : (
                   <label className="space-y-1 text-xs font-semibold text-navy-900">
                     <span>Adjustment Reason *</span>
@@ -597,8 +612,8 @@ export default function AdminInventoryPage() {
                         <th className="py-2 text-right">On Hand</th>
                         <th className="py-2 text-right">Reserved</th>
                         <th className="py-2 text-right">Available</th>
-                        <th className="py-2 text-right">Avg Cost</th>
-                        <th className="py-2 text-right">Valuation</th>
+                        {allowCost ? <th className="py-2 text-right">Avg Cost</th> : null}
+                        {allowCost ? <th className="py-2 text-right">Valuation</th> : null}
                         <th className="py-2 text-right">Action</th>
                       </tr>
                     </thead>
@@ -633,16 +648,39 @@ export default function AdminInventoryPage() {
                                   <StatusBadge label="Low" tone="warning" />
                                 ) : null}
                               </td>
-                              <td className="py-3 text-right">₹{b.avgLandedCost}</td>
-                              <td className="py-3 text-right font-semibold">₹{b.stockValue}</td>
+                              {allowCost ? <td className="py-3 text-right">₹{b.avgLandedCost ?? 0}</td> : null}
+                              {allowCost ? (
+                                <td className="py-3 text-right font-semibold">₹{b.stockValue ?? 0}</td>
+                              ) : null}
                               <td className="py-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => prefillRestockVariant(b.variant.id, 'ADD_STOCK')}
-                                  className="rounded-lg border border-gold-400 bg-gold-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-gold-100"
-                                >
-                                  + Restock
-                                </button>
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPrintItems([
+                                        {
+                                          variantId: b.variant.id,
+                                          productName: b.variant.product.name,
+                                          variantName: b.variant.variantName,
+                                          sku: b.variant.sku,
+                                          barcode: b.variant.barcodes?.[0]?.barcode ?? b.variant.sku,
+                                          sellingPrice: Number(b.variant.sellingPrice ?? 0),
+                                          stockQty: Math.max(1, Math.round(avail)),
+                                        },
+                                      ])
+                                    }
+                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+                                  >
+                                    Reprint
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => prefillRestockVariant(b.variant.id, 'ADD_STOCK')}
+                                    className="rounded-lg border border-gold-400 bg-gold-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-gold-100"
+                                  >
+                                    + Restock
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -730,6 +768,14 @@ export default function AdminInventoryPage() {
           )}
         </>
       )}
+
+      {printItems ? (
+        <BarcodePrintModal
+          variants={printItems}
+          defaultCopiesMode="ONE"
+          onClose={() => setPrintItems(null)}
+        />
+      ) : null}
     </main>
   );
 }

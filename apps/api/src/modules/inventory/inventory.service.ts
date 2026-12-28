@@ -5,6 +5,7 @@ import type {
   CreateStockAdjustmentInput,
   CreateStockTransferInput,
   OpeningStockInput,
+  QuickReceiveStockInput,
   ReceiveStockTransferInput,
 } from '@gso/validations';
 import { AuditService } from '../audit/audit.service.js';
@@ -19,6 +20,7 @@ export const InventoryService = {
     warehouseId?: string;
     search?: string;
     lowStockOnly?: boolean;
+    includeCost?: boolean;
   }) {
     const where: Prisma.InventoryBalanceWhereInput = {
       ...(params.branchId ? { branchId: params.branchId } : {}),
@@ -60,15 +62,20 @@ export const InventoryService = {
       prisma.inventoryBalance.count({ where }),
     ]);
 
+    const showCost = params.includeCost ?? true;
     const mapped = rows
       .map((row) => {
         const onHand = Number(row.onHandQty);
         const available = Number(row.availableQty);
         const avgCost = Number(row.avgLandedCost);
         const threshold = Number(row.variant.lowStockThreshold);
+        const rest = { ...row };
+        if (!showCost) {
+          delete (rest as { avgLandedCost?: unknown }).avgLandedCost;
+        }
         return {
-          ...row,
-          stockValue: Number((onHand * avgCost).toFixed(2)),
+          ...rest,
+          ...(showCost ? { stockValue: Number((onHand * avgCost).toFixed(2)) } : {}),
           isLowStock: available <= threshold,
         };
       })
@@ -128,7 +135,7 @@ export const InventoryService = {
     };
   },
 
-  async getValuationSummary(branchId?: string | null) {
+  async getValuationSummary(branchId?: string | null, includeCost = true) {
     const balances = await prisma.inventoryBalance.findMany({
       where: branchId ? { branchId } : {},
       include: {
@@ -156,9 +163,133 @@ export const InventoryService = {
     return {
       totalSkus: balances.length,
       totalUnits: Number(totalUnits.toFixed(4)),
-      totalCostValue: Number(totalCostValue.toFixed(2)),
+      ...(includeCost ? { totalCostValue: Number(totalCostValue.toFixed(2)) } : {}),
       totalRetailValue: Number(totalRetailValue.toFixed(2)),
       lowStockCount,
+    };
+  },
+
+  async receiveQuickStock(
+    input: QuickReceiveStockInput,
+    actor: AccessTokenPayload,
+    includePurchaseCost: boolean,
+    ip?: string | null
+  ) {
+    const refId = crypto.randomUUID();
+    const refCode = input.idempotencyKey
+      ? `RCV-${input.idempotencyKey.slice(0, 56)}`
+      : `RCV-${Date.now().toString(36).toUpperCase()}`;
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      if (input.idempotencyKey) {
+        const priorTx = await tx.stockTransaction.findFirst({
+          where: {
+            referenceType: 'QUICK_RECEIVE',
+            referenceCode: refCode,
+            variantId: input.variantId,
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (priorTx) {
+          const existingBalance = await tx.inventoryBalance.findUnique({
+            where: {
+              warehouseId_variantId: {
+                warehouseId: priorTx.warehouseId,
+                variantId: priorTx.variantId,
+              },
+            },
+          });
+          return {
+            duplicateSkipped: true,
+            balance: existingBalance,
+            transaction: priorTx,
+          };
+        }
+      }
+
+      const variant = await tx.productVariant.findUnique({
+        where: { id: input.variantId },
+        select: { id: true, sku: true, purchasePrice: true, deletedAt: true },
+      });
+      if (!variant || variant.deletedAt) {
+        throw new AppError('Product variant not found', 404, ErrorCodes.NOT_FOUND);
+      }
+
+      const branch = input.branchId
+        ? await tx.branch.findUnique({ where: { id: input.branchId } })
+        : await tx.branch.findFirst({ where: { isDefault: true, isActive: true, deletedAt: null } });
+
+      if (!branch || !branch.isActive || branch.deletedAt) {
+        throw new AppError('Active branch not found for receiving stock', 400, ErrorCodes.VALIDATION_ERROR);
+      }
+
+      const warehouse = input.warehouseId
+        ? await tx.warehouse.findUnique({ where: { id: input.warehouseId } })
+        : await tx.warehouse.findFirst({
+            where: { branchId: branch.id, isDamagedBin: false, isActive: true },
+            orderBy: { createdAt: 'asc' },
+          });
+
+      if (!warehouse || !warehouse.isActive) {
+        throw new AppError(
+          `Active sellable warehouse not found for branch ${branch.code}`,
+          400,
+          ErrorCodes.VALIDATION_ERROR
+        );
+      }
+
+      const effectiveCost =
+        input.unitCost !== undefined && includePurchaseCost
+          ? input.unitCost
+          : Number(variant.purchasePrice);
+
+      const moved = await InventoryLedgerService.postMovement(tx, {
+        branchId: branch.id,
+        warehouseId: warehouse.id,
+        variantId: variant.id,
+        transactionType: 'PURCHASE_IN',
+        onHandDelta: input.quantity,
+        unitCost: effectiveCost,
+        referenceType: 'QUICK_RECEIVE',
+        referenceId: refId,
+        referenceCode: refCode,
+        notes: input.notes?.trim() || `Received +${input.quantity} units (${variant.sku})`,
+        createdByUserId: actor.sub,
+      });
+
+      return {
+        duplicateSkipped: false,
+        balance: moved.balance,
+        transaction: moved.transaction,
+      };
+    });
+
+    if (!outcome.duplicateSkipped) {
+      await AuditService.record({
+        actorUserId: actor.sub,
+        branchId: outcome.balance?.branchId ?? input.branchId,
+        action: 'QUICK_STOCK_RECEIVED',
+        entityType: 'StockTransaction',
+        entityId: outcome.transaction.id,
+        metadata: {
+          variantId: input.variantId,
+          quantity: input.quantity,
+          referenceCode: refCode,
+        },
+        ipAddress: ip,
+      });
+    }
+
+    const safeBalance = outcome.balance ? { ...outcome.balance } : null;
+    if (safeBalance && !includePurchaseCost) {
+      delete (safeBalance as { avgLandedCost?: unknown }).avgLandedCost;
+    }
+
+    return {
+      duplicateSkipped: outcome.duplicateSkipped,
+      referenceCode: refCode,
+      availableQty: safeBalance ? Number(safeBalance.availableQty) : 0,
+      balance: safeBalance,
     };
   },
 

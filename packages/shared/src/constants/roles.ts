@@ -109,3 +109,17 @@ export const ROLE_PERMISSIONS_MAP: Record<RoleCode, PermissionCode[]> = {
   ],
   CUSTOMER: [],
 };
+
+export function canViewPurchaseCost(
+  permissions: readonly string[] = [],
+  roles: ReadonlyArray<{ roleCode: string }> = [],
+): boolean {
+  if (roles.some((r) => r.roleCode === ROLES.SUPER_ADMIN || r.roleCode === ROLES.OWNER)) {
+    return true;
+  }
+  return (
+    permissions.includes(PERMISSIONS.PURCHASES_READ) ||
+    permissions.includes(PERMISSIONS.FINANCE_VIEW_PROFIT) ||
+    permissions.includes(PERMISSIONS.CATALOG_WRITE)
+  );
+}
