@@ -312,8 +312,9 @@ export const CatalogService = {
   },
 
   async lookupBarcode(code: string) {
+    const clean = code.trim();
     const barcodeRecord = await prisma.barcode.findUnique({
-      where: { barcode: code.trim() },
+      where: { barcode: clean },
       include: {
         variant: {
           include: {
@@ -321,15 +322,54 @@ export const CatalogService = {
               include: { category: true, gstSlab: true, images: { take: 1, orderBy: { sortOrder: 'asc' } } },
             },
             barcodes: true,
+            inventoryBalances: {
+              where: { warehouse: { isDamagedBin: false, isActive: true } },
+              select: { branchId: true, availableQty: true, onHandQty: true },
+            },
           },
         },
       },
     });
 
-    if (!barcodeRecord || barcodeRecord.variant.deletedAt || barcodeRecord.variant.product.deletedAt) {
-      throw new AppError(`No active product found for barcode ${code}`, 404, ErrorCodes.NOT_FOUND);
+    if (
+      barcodeRecord &&
+      !barcodeRecord.variant.deletedAt &&
+      !barcodeRecord.variant.product.deletedAt
+    ) {
+      return barcodeRecord;
     }
-    return barcodeRecord;
+
+    // Fallback: match directly by SKU (case-insensitive) so both USB barcode scans & SKU searches work identically
+    const variantBySku = await prisma.productVariant.findFirst({
+      where: {
+        sku: { equals: clean, mode: 'insensitive' },
+        deletedAt: null,
+        product: { deletedAt: null },
+      },
+      include: {
+        product: {
+          include: { category: true, gstSlab: true, images: { take: 1, orderBy: { sortOrder: 'asc' } } },
+        },
+        barcodes: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+        inventoryBalances: {
+          where: { warehouse: { isDamagedBin: false, isActive: true } },
+          select: { branchId: true, availableQty: true, onHandQty: true },
+        },
+      },
+    });
+
+    if (!variantBySku) {
+      throw new AppError(`No active product found for barcode or SKU ${clean}`, 404, ErrorCodes.NOT_FOUND);
+    }
+
+    return {
+      id: variantBySku.barcodes[0]?.id ?? variantBySku.id,
+      variantId: variantBySku.id,
+      barcode: variantBySku.barcodes[0]?.barcode ?? variantBySku.sku,
+      format: variantBySku.barcodes[0]?.format ?? 'CODE128',
+      isPrimary: true,
+      variant: variantBySku,
+    };
   },
 
   async createProduct(input: CreateProductInput, actorUserId: string, ip?: string | null) {

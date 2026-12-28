@@ -12,6 +12,30 @@ export interface BulkImportSummary {
   errors: Array<{ row: number; message: string }>;
 }
 
+export type BarcodeLabelPreset =
+  | 'A4_3X8'
+  | 'A4_4X10'
+  | 'A4_5X13'
+  | 'A4_CUSTOM'
+  | 'THERMAL_50X25'
+  | 'THERMAL_38X25';
+
+export interface GenerateBarcodeLabelsOptions {
+  variantIds?: string[];
+  copies?: number;
+  items?: Array<{ variantId: string; copies: number }>;
+  preset?: BarcodeLabelPreset;
+  showPrice?: boolean;
+  priceType?: 'SELLING' | 'MRP';
+  showCutLines?: boolean;
+  columns?: number;
+  rows?: number;
+}
+
+const MM_TO_PT = 2.83464567;
+const A4_WIDTH_PT = 595.28;
+const A4_HEIGHT_PT = 841.89;
+
 export const CatalogBulkService = {
   async importCsvOrExcel(buffer: Buffer, format: 'csv' | 'xlsx', actorUserId: string): Promise<BulkImportSummary> {
     const workbook = new ExcelJS.Workbook();
@@ -294,12 +318,44 @@ export const CatalogBulkService = {
     ].join('\n');
   },
 
-  async generateBarcodeLabelsPdf(variantIds: string[], copies = 1): Promise<Buffer> {
+  async generateBarcodeLabelsPdf(
+    variantIdsOrOptions: string[] | GenerateBarcodeLabelsOptions,
+    copiesArg = 1
+  ): Promise<Buffer> {
+    const opts: GenerateBarcodeLabelsOptions = Array.isArray(variantIdsOrOptions)
+      ? { variantIds: variantIdsOrOptions, copies: copiesArg }
+      : variantIdsOrOptions;
+
+    const requestedItems =
+      opts.items && opts.items.length > 0
+        ? opts.items.map((item) => ({
+            variantId: item.variantId,
+            copies: Math.max(1, Math.min(500, Math.floor(item.copies))),
+          }))
+        : (opts.variantIds ?? []).map((variantId) => ({
+            variantId,
+            copies: Math.max(1, Math.min(500, Math.floor(opts.copies ?? 1))),
+          }));
+
+    if (requestedItems.length === 0) {
+      throw new AppError('Specify at least one variant to print labels', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const totalRequested = requestedItems.reduce((sum, i) => sum + i.copies, 0);
+    if (totalRequested > 1000) {
+      throw new AppError(
+        'Maximum 1,000 barcode labels can be generated in a single PDF batch',
+        400,
+        ErrorCodes.VALIDATION_ERROR
+      );
+    }
+
+    const uniqueIds = Array.from(new Set(requestedItems.map((i) => i.variantId)));
     const variants = await prisma.productVariant.findMany({
-      where: { id: { in: variantIds }, deletedAt: null },
+      where: { id: { in: uniqueIds }, deletedAt: null },
       include: {
         product: { select: { name: true } },
-        barcodes: { where: { isPrimary: true }, take: 1 },
+        barcodes: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }], take: 1 },
       },
     });
 
@@ -307,58 +363,158 @@ export const CatalogBulkService = {
       throw new AppError('No variants found for barcode labels', 404, ErrorCodes.NOT_FOUND);
     }
 
-    const doc = new PDFDocument({ size: 'A4', margin: 24 });
+    const variantMap = new Map(variants.map((v) => [v.id, v]));
+    const preset: BarcodeLabelPreset = opts.preset ?? 'A4_3X8';
+    const showPrice = opts.showPrice ?? true;
+    const priceType = opts.priceType ?? 'SELLING';
+    const showCutLines = opts.showCutLines ?? true;
+
+    const isThermal = preset === 'THERMAL_50X25' || preset === 'THERMAL_38X25';
+    const thermalW = preset === 'THERMAL_38X25' ? 38 * MM_TO_PT : 50 * MM_TO_PT;
+    const thermalH = 25 * MM_TO_PT;
+
+    const gridMap: Record<string, { cols: number; rows: number }> = {
+      A4_3X8: { cols: 3, rows: 8 },
+      A4_4X10: { cols: 4, rows: 10 },
+      A4_5X13: { cols: 5, rows: 13 },
+      A4_CUSTOM: {
+        cols: Math.max(1, Math.min(6, opts.columns ?? 3)),
+        rows: Math.max(1, Math.min(16, opts.rows ?? 8)),
+      },
+    };
+    const grid = gridMap[preset] ?? { cols: 3, rows: 8 };
+
+    const marginX = 20;
+    const marginY = 28;
+    const gapX = grid.cols >= 5 ? 6 : 8;
+    const gapY = grid.rows >= 12 ? 4 : 6;
+    const a4LabelW = (A4_WIDTH_PT - marginX * 2 - gapX * (grid.cols - 1)) / grid.cols;
+    const a4LabelH = (A4_HEIGHT_PT - marginY * 2 - gapY * (grid.rows - 1)) / grid.rows;
+
+    const doc = new PDFDocument(
+      isThermal
+        ? { size: [thermalW, thermalH], margin: 0, autoFirstPage: false }
+        : { size: 'A4', margin: 0, autoFirstPage: false }
+    );
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
 
-    let col = 0;
-    let rowY = 24;
-    const labelW = 175;
-    const labelH = 95;
-    const safeCopies = Math.max(1, Math.min(60, Math.floor(copies)));
-
+    // Pre-generate crisp pure-black barcode PNG buffers once per variant with Code 128 quiet zones
+    const pngCache = new Map<string, { png: Buffer; code: string }>();
     for (const v of variants) {
       const code = v.barcodes[0]?.barcode ?? v.sku;
       const bcid = /^\d{13}$/.test(code) ? 'ean13' : 'code128';
-      const pngBuffer = await bwipjs.toBuffer({
+      const png = await bwipjs.toBuffer({
         bcid,
         text: code,
-        scale: 2,
-        height: 10,
-        includetext: true,
-        textxalign: 'center',
-      });
+        scale: 3,
+        height: 11,
+        includetext: false,
+        paddingwidth: 12,
+        paddingheight: 2,
+        backgroundcolor: 'ffffff',
+        barcolor: '000000',
+      } as Parameters<typeof bwipjs.toBuffer>[0]);
+      pngCache.set(v.id, { png, code });
+    }
 
-      for (let c = 0; c < safeCopies; c++) {
-        const x = 24 + col * (labelW + 12);
-        doc.rect(x, rowY, labelW, labelH).stroke('#cbd5e1');
-        doc.fontSize(8).fillColor('#0f172a').text(v.product.name.slice(0, 30), x + 8, rowY + 6, {
-          width: labelW - 16,
+    const drawSingleLabel = (
+      v: (typeof variants)[number],
+      cached: { png: Buffer; code: string },
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      drawBorder: boolean
+    ) => {
+      if (drawBorder) {
+        doc.save();
+        doc.lineWidth(0.4).rect(x, y, w, h).stroke('#cbd5e1');
+        doc.restore();
+      }
+
+      const padX = Math.max(4, Math.min(8, w * 0.045));
+      const padY = Math.max(3, Math.min(6, h * 0.06));
+      const compact = h < 66 || w < 118;
+
+      const variantSuffix =
+        v.variantName && v.variantName.toLowerCase() !== 'standard' ? ` (${v.variantName})` : '';
+      const displayTitle = `${v.product.name}${variantSuffix}`;
+      const titleFontSize = compact ? 6.5 : 8;
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(titleFontSize)
+        .fillColor('#000000')
+        .text(displayTitle, x + padX, y + padY, {
+          width: w - padX * 2,
+          height: titleFontSize + 2,
+          ellipsis: true,
           lineBreak: false,
         });
-        doc
-          .fontSize(7)
-          .fillColor('#475569')
-          .text(
-            `SKU: ${v.sku} | MRP Rs. ${Number(v.mrp).toFixed(2)}`,
-            x + 8,
-            rowY + 19,
-            { width: labelW - 16, lineBreak: false }
-          );
-        doc.image(pngBuffer, x + 12, rowY + 34, {
-          fit: [labelW - 24, 52],
-          align: 'center',
-          valign: 'center',
-        });
 
-        col++;
-        if (col === 3) {
-          col = 0;
-          rowY += labelH + 12;
-          if (rowY + labelH > 780) {
-            doc.addPage();
-            rowY = 24;
+      const footerFontSize = compact ? 6 : 7.2;
+      const footerY = y + h - padY - footerFontSize - 1;
+      const barcodeTopY = y + padY + titleFontSize + 3;
+      const barcodeMaxH = Math.max(18, footerY - barcodeTopY - 2);
+
+      doc.image(cached.png, x + padX, barcodeTopY, {
+        fit: [w - padX * 2, barcodeMaxH],
+        align: 'center',
+        valign: 'center',
+      });
+
+      const effectiveSell = Number(v.discountPrice ?? v.sellingPrice);
+      const shownAmount = priceType === 'MRP' ? Number(v.mrp) : effectiveSell;
+      const priceLabel = showPrice
+        ? `${priceType === 'MRP' ? 'MRP ' : ''}Rs.${Number.isInteger(shownAmount) ? shownAmount : shownAmount.toFixed(2)}`
+        : '';
+
+      doc.font('Helvetica-Bold').fontSize(footerFontSize).fillColor('#000000');
+      if (priceLabel) {
+        const halfW = (w - padX * 2) * 0.56;
+        doc.text(v.sku, x + padX, footerY, { width: halfW, lineBreak: false });
+        doc.text(priceLabel, x + padX + halfW, footerY, {
+          width: w - padX * 2 - halfW,
+          align: 'right',
+          lineBreak: false,
+        });
+      } else {
+        doc.text(v.sku, x + padX, footerY, {
+          width: w - padX * 2,
+          align: 'center',
+          lineBreak: false,
+        });
+      }
+    };
+
+    if (isThermal) {
+      for (const reqItem of requestedItems) {
+        const v = variantMap.get(reqItem.variantId);
+        const cached = v ? pngCache.get(v.id) : undefined;
+        if (!v || !cached) continue;
+        for (let c = 0; c < reqItem.copies; c++) {
+          doc.addPage({ size: [thermalW, thermalH], margin: 0 });
+          drawSingleLabel(v, cached, 0, 0, thermalW, thermalH, false);
+        }
+      }
+    } else {
+      let slotIndex = 0;
+      const perPage = grid.cols * grid.rows;
+      for (const reqItem of requestedItems) {
+        const v = variantMap.get(reqItem.variantId);
+        const cached = v ? pngCache.get(v.id) : undefined;
+        if (!v || !cached) continue;
+        for (let c = 0; c < reqItem.copies; c++) {
+          const pageSlot = slotIndex % perPage;
+          if (pageSlot === 0) {
+            doc.addPage({ size: 'A4', margin: 0 });
           }
+          const col = pageSlot % grid.cols;
+          const row = Math.floor(pageSlot / grid.cols);
+          const x = marginX + col * (a4LabelW + gapX);
+          const y = marginY + row * (a4LabelH + gapY);
+          drawSingleLabel(v, cached, x, y, a4LabelW, a4LabelH, showCutLines);
+          slotIndex++;
         }
       }
     }

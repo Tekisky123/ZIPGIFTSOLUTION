@@ -115,7 +115,10 @@ export const useMobileAuthStore = create<MobileAuthState>((set, get) => ({
               'Content-Type': 'application/json',
               'X-Client-Platform': 'mobile',
             },
-            body: JSON.stringify({ portal: 'STOREFRONT', refreshToken: storedRefresh }),
+            body: JSON.stringify({
+              portal: parsedUser?.userType === 'STAFF' ? 'ADMIN' : 'STOREFRONT',
+              refreshToken: storedRefresh,
+            }),
           });
           if (res.ok) {
             const json = (await res.json()) as {

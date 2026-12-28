@@ -81,6 +81,10 @@ export default function PosTerminalPage() {
   const [conflictCount, setConflictCount] = useState(0);
   const [activeCashSessionId, setActiveCashSessionId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [scannedPreview, setScannedPreview] = useState<CachedCatalogVariant | null>(null);
+  const [cameraScanOpen, setCameraScanOpen] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [lastReceipt, setLastReceipt] = useState<ThermalReceiptData | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
 
@@ -182,17 +186,93 @@ export default function PosTerminalPage() {
     });
   }
 
-  function handleBarcodeSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const code = barcodeInput.trim();
+  async function processScannedCode(rawCode: string) {
+    const code = rawCode.trim();
     if (!code) return;
-    const match = catalog.find(
+
+    let match = catalog.find(
       (v) => v.barcodes.includes(code) || v.sku.toLowerCase() === code.toLowerCase(),
     );
+
+    if (!match && isOnline && accessToken) {
+      try {
+        const res = await posAuthorizedFetch(
+          `/catalog/barcodes/lookup/${encodeURIComponent(code)}`,
+          {},
+          accessToken,
+        );
+        const json = (await res.json()) as {
+          success: boolean;
+          data?: {
+            barcode: string;
+            variant?: {
+              id: string;
+              sku: string;
+              variantName: string;
+              mrp: string | number;
+              sellingPrice: string | number;
+              discountPrice?: string | number | null;
+              barcodes?: Array<{ barcode: string }>;
+              inventoryBalances?: Array<{ branchId: string; availableQty: string | number }>;
+              product: {
+                id: string;
+                name: string;
+                isTaxInclusive: boolean;
+                category?: { name: string };
+                gstSlab?: { hsnCode: string; ratePercent: string | number };
+                images?: Array<{ url: string }>;
+              };
+            };
+          };
+        };
+        if (res.ok && json.success && json.data?.variant) {
+          const v = json.data.variant;
+          const regularPrice = Number(v.sellingPrice);
+          const discPrice =
+            v.discountPrice !== undefined && v.discountPrice !== null
+              ? Number(v.discountPrice)
+              : null;
+          const branchId = branchCtx?.branchId;
+          const availQty = (v.inventoryBalances ?? [])
+            .filter((b) => !branchId || b.branchId === branchId)
+            .reduce((sum, b) => sum + Number(b.availableQty), 0);
+
+          const liveItem: CachedCatalogVariant = {
+            variantId: v.id,
+            productId: v.product.id,
+            productName: v.product.name,
+            variantName: v.variantName,
+            categoryName: v.product.category?.name ?? 'Gifts',
+            sku: v.sku,
+            barcodes: (v.barcodes ?? []).map((b) => b.barcode),
+            imageUrl: v.product.images?.[0]?.url ?? null,
+            mrp: Number(v.mrp),
+            regularPrice,
+            discountPrice: discPrice,
+            sellingPrice: discPrice ?? regularPrice,
+            gstRatePercent: Number(v.product.gstSlab?.ratePercent ?? 18),
+            hsnCode: v.product.gstSlab?.hsnCode ?? '9999',
+            isTaxInclusive: v.product.isTaxInclusive,
+            availableQty: availQty,
+          };
+          await posDb.catalog.put(liveItem);
+          setCatalog((prev) => [
+            liveItem,
+            ...prev.filter((item) => item.variantId !== liveItem.variantId),
+          ]);
+          match = liveItem;
+        }
+      } catch {
+        // Offline or network lookup skipped cleanly
+      }
+    }
+
     if (!match) {
       setStatusMsg(`No product found for barcode/SKU: ${code}`);
       return;
     }
+
+    setScannedPreview(match);
     if (match.availableQty <= 0) {
       setStatusMsg(`Out of stock: ${match.productName} (0 units available)`);
       setBarcodeInput('');
@@ -201,6 +281,78 @@ export default function PosTerminalPage() {
     addToCart(match);
     setBarcodeInput('');
   }
+
+  function handleBarcodeSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void processScannedCode(barcodeInput);
+  }
+
+  useEffect(() => {
+    if (!cameraScanOpen) return;
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    async function startCamera() {
+      setCameraError(null);
+      const nav = typeof navigator !== 'undefined' ? navigator : null;
+      if (!nav?.mediaDevices?.getUserMedia) {
+        setCameraError('Camera access unavailable on this browser. Use USB scanner (F2) or type SKU.');
+        return;
+      }
+      const BarcodeDet = (window as unknown as {
+        BarcodeDetector?: new (opts: { formats: string[] }) => {
+          detect: (src: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
+        };
+      }).BarcodeDetector;
+
+      try {
+        stream = await nav.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        if (!BarcodeDet) {
+          setCameraError(
+            'Auto barcode detection is not supported in this browser; scan with USB scanner or enter SKU manually.'
+          );
+          return;
+        }
+        const detector = new BarcodeDet({
+          formats: ['code_128', 'ean_13', 'ean_8', 'upc_a', 'qr_code'],
+        });
+        intervalId = setInterval(() => {
+          if (!videoRef.current || videoRef.current.readyState < 2) return;
+          detector
+            .detect(videoRef.current)
+            .then((codes) => {
+              const found = codes[0]?.rawValue?.trim();
+              if (found && !cancelled) {
+                setCameraScanOpen(false);
+                void processScannedCode(found);
+              }
+            })
+            .catch(() => undefined);
+        }, 450);
+      } catch {
+        setCameraError('Camera permission denied or no camera available. Use USB scanner or SKU search.');
+      }
+    }
+
+    void startCamera();
+    return () => {
+      cancelled = true;
+      if (intervalId) clearInterval(intervalId);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraScanOpen]);
 
   const billSummary = useMemo(() => {
     let cgst = 0;
@@ -544,6 +696,14 @@ export default function PosTerminalPage() {
                 className="min-w-0 flex-1 rounded-xl border border-navy-700 bg-navy-900 px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:border-gold-400 focus:outline-none sm:text-sm"
               />
               <button
+                type="button"
+                title="Camera Barcode Scan"
+                onClick={() => setCameraScanOpen(true)}
+                className="shrink-0 rounded-xl border border-navy-700 bg-navy-900 px-2.5 py-2 text-xs font-bold text-gold-400 hover:border-gold-400"
+              >
+                📷
+              </button>
+              <button
                 type="submit"
                 className="shrink-0 rounded-xl bg-gold-500 px-3.5 py-2 text-xs font-bold text-navy-950 hover:bg-gold-400"
               >
@@ -572,6 +732,80 @@ export default function PosTerminalPage() {
               ))}
             </select>
           </div>
+
+          {/* Scanned / Searched Product Instant Preview Strip */}
+          {scannedPreview ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold-500/45 bg-navy-900/95 p-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-navy-950 text-sm text-gold-400">
+                  {resolveMediaUrl(scannedPreview.imageUrl) ? (
+                    <img
+                      src={resolveMediaUrl(scannedPreview.imageUrl)!}
+                      alt={scannedPreview.productName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    '🎁'
+                  )}
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-white">{scannedPreview.productName}</div>
+                  <div className="text-xs text-slate-300">
+                    SKU: <span className="font-mono text-gold-400">{scannedPreview.sku}</span> · Sell:{' '}
+                    <strong className="text-gold-400">₹{scannedPreview.sellingPrice}</strong> · Stock:{' '}
+                    <strong className={scannedPreview.availableQty > 0 ? 'text-emerald-300' : 'text-rose-400'}>
+                      {scannedPreview.availableQty} available
+                    </strong>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {scannedPreview.availableQty > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => addToCart(scannedPreview)}
+                    className="rounded-lg bg-gold-500 px-3 py-1.5 text-xs font-bold text-navy-950 hover:bg-gold-400"
+                  >
+                    + Add 1
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setScannedPreview(null)}
+                  className="rounded-lg border border-navy-700 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-navy-800"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {cameraScanOpen ? (
+            <div className="rounded-xl border border-gold-500/40 bg-navy-900 p-3">
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="font-bold text-gold-400">Camera Barcode Scanner</span>
+                <button
+                  type="button"
+                  onClick={() => setCameraScanOpen(false)}
+                  className="rounded border border-navy-700 px-2 py-0.5 text-slate-300 hover:bg-navy-800"
+                >
+                  Close Camera
+                </button>
+              </div>
+              {cameraError ? (
+                <div className="rounded-lg bg-amber-500/15 p-2.5 text-xs text-amber-200">
+                  {cameraError}
+                </div>
+              ) : (
+                <video
+                  ref={videoRef}
+                  muted
+                  playsInline
+                  className="h-44 w-full rounded-lg bg-black object-cover"
+                />
+              )}
+            </div>
+          ) : null}
 
           {/* Clean Full-Card Product Catalog (No Inner Scrollbar) */}
           <div>

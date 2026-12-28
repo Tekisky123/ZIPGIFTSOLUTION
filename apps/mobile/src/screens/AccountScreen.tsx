@@ -130,6 +130,36 @@ export function AccountScreen({ navigation }: Props) {
 
         <View style={styles.menuCard}>
           <Text style={styles.sectionHeading}>ORDERS &amp; ACCOUNT</Text>
+          {user?.userType === 'STAFF' ? (
+            <>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('StaffQuickAdd')}
+                style={[styles.menuRow, { backgroundColor: '#FFFBEB', borderRadius: 10, paddingHorizontal: 8, marginBottom: 4 }]}
+              >
+                <View style={[styles.menuIconCircle, { backgroundColor: COLORS.navy900 }]}>
+                  <Ionicons name="add-circle-outline" size={18} color={COLORS.gold400} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuText}>Quick Add Product &amp; Print Barcodes</Text>
+                  <Text style={styles.menuSub}>Camera snap, GS-SKU, Code 128 &amp; Epson M200 PDF</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.navy900} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('StaffBarcodeScan')}
+                style={[styles.menuRow, { backgroundColor: '#F8FAFC', borderRadius: 10, paddingHorizontal: 8, marginBottom: 6 }]}
+              >
+                <View style={[styles.menuIconCircle, { backgroundColor: COLORS.navy900 }]}>
+                  <Ionicons name="barcode-outline" size={18} color={COLORS.gold400} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuText}>Scan Barcode / SKU &amp; Reprint</Text>
+                  <Text style={styles.menuSub}>Lookup stock, receive units &amp; reprint labels</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.navy900} />
+              </TouchableOpacity>
+            </>
+          ) : null}
           {user ? (
             <>
               <TouchableOpacity

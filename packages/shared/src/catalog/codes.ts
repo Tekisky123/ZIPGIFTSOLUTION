@@ -54,3 +54,11 @@ export function isValidEan13(code: string): boolean {
   if (!/^\d{13}$/.test(code)) return false;
   return computeEan13CheckDigit(code.slice(0, 12)) === code[12];
 }
+
+/**
+ * Formats an atomic sequence number as a permanent Gift Solution SKU, e.g. GS-000001.
+ */
+export function formatSequentialGsSku(sequenceNumber: number): string {
+  const safeNum = Math.max(1, Math.floor(sequenceNumber));
+  return `GS-${String(safeNum).padStart(6, '0')}`;
+}

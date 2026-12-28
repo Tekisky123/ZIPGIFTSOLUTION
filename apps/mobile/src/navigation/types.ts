@@ -21,4 +21,6 @@ export type RootStackParamList = {
   MyReviews: undefined;
   Reminders: undefined;
   HelpCenter: { initialTab?: 'faqs' | 'policies' | 'business' | 'grievance'; slug?: string } | undefined;
+  StaffQuickAdd: undefined;
+  StaffBarcodeScan: undefined;
 };

@@ -96,7 +96,18 @@ export const ledgerQuerySchema = paginationQuerySchema.extend({
     .optional(),
 });
 
+export const quickReceiveStockSchema = z.object({
+  branchId: uuidSchema.optional(),
+  warehouseId: uuidSchema.optional(),
+  variantId: uuidSchema,
+  quantity: z.coerce.number().int().positive('Received quantity must be greater than zero').max(100000),
+  unitCost: z.coerce.number().min(0).optional(),
+  idempotencyKey: z.string().trim().min(4).max(80).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
 export type OpeningStockInput = z.infer<typeof openingStockSchema>;
 export type CreateStockAdjustmentInput = z.infer<typeof createStockAdjustmentSchema>;
 export type CreateStockTransferInput = z.infer<typeof createStockTransferSchema>;
 export type ReceiveStockTransferInput = z.infer<typeof receiveStockTransferSchema>;
+export type QuickReceiveStockInput = z.infer<typeof quickReceiveStockSchema>;

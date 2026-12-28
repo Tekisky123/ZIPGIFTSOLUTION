@@ -16,6 +16,11 @@ import {
   AdminProductEditModal,
   type EditableProductItem,
 } from '../../components/AdminProductEditModal';
+import {
+  BarcodePrintModal,
+  type PrintableVariantItem,
+} from '../../components/BarcodePrintModal';
+import { QuickAddProductPanel } from '../../components/QuickAddProductPanel';
 import { apiFetch, apiFetchBlob } from '../../lib/api';
 import { useAdminAuthStore } from '../../stores/auth-store';
 
@@ -42,7 +47,7 @@ interface ProductItem extends EditableProductItem {
   }>;
 }
 
-type CatalogTab = 'products' | 'bulk' | 'categories';
+type CatalogTab = 'quick' | 'products' | 'bulk' | 'categories';
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -77,6 +82,7 @@ export default function AdminCatalogPage() {
   const [labelCopies, setLabelCopies] = useState(3);
   const [labelPdfUrl, setLabelPdfUrl] = useState<string | null>(null);
   const [printingLabels, setPrintingLabels] = useState(false);
+  const [printVariantsModal, setPrintVariantsModal] = useState<PrintableVariantItem[] | null>(null);
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
 
   // Create Product Form (with Main -> Subcategory & Opening Stock)
@@ -257,8 +263,9 @@ export default function AdminCatalogPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <BrandLogo subtitle="Product, Bulk Import & Category Catalog" />
         <div className="flex flex-wrap items-center gap-2">
-          {(['products', 'bulk', 'categories'] as const).map((t) => {
+          {(['quick', 'products', 'bulk', 'categories'] as const).map((t) => {
             const labels: Record<CatalogTab, string> = {
+              quick: 'Quick Add & Print',
               products: 'Products & Add Item',
               bulk: 'Bulk Add & Excel/CSV',
               categories: `Categories (${categories.filter((c) => c.slug !== 'test').length})`,
@@ -292,6 +299,15 @@ export default function AdminCatalogPage() {
       ) : null}
       {message ? (
         <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>
+      ) : null}
+
+      {tab === 'quick' ? (
+        <QuickAddProductPanel
+          categories={categories}
+          gstSlabs={gstSlabs}
+          disabled={!user}
+          onCreated={loadCatalog}
+        />
       ) : null}
 
       {tab === 'products' ? (
@@ -644,10 +660,27 @@ export default function AdminCatalogPage() {
                         <button
                           type="button"
                           disabled={!user || printingLabels}
-                          onClick={() => void handleDownloadLabels(p.variants.map((v) => v.id))}
+                          onClick={() =>
+                            setPrintVariantsModal(
+                              p.variants.map((v) => ({
+                                variantId: v.id,
+                                productName: p.name,
+                                variantName: v.variantName,
+                                sku: v.sku,
+                                barcode: v.barcodes[0]?.barcode ?? v.sku,
+                                sellingPrice: Number(v.discountPrice ?? v.sellingPrice),
+                                mrp: v.mrp ? Number(v.mrp) : undefined,
+                                stockQty:
+                                  v.inventoryBalances?.reduce(
+                                    (s, b) => s + Number(b.availableQty),
+                                    0,
+                                  ) ?? 0,
+                              })),
+                            )
+                          }
                           className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50 disabled:opacity-50"
                         >
-                          Print Barcodes
+                          Print / Reprint
                         </button>
                       ) : null}
                     </div>
@@ -707,6 +740,14 @@ export default function AdminCatalogPage() {
             await loadCatalog();
           }}
           onError={(msg) => setError(msg || null)}
+        />
+      ) : null}
+
+      {printVariantsModal ? (
+        <BarcodePrintModal
+          variants={printVariantsModal}
+          defaultCopiesMode="ONE"
+          onClose={() => setPrintVariantsModal(null)}
         />
       ) : null}
 

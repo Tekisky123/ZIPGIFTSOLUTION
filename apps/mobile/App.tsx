@@ -25,6 +25,8 @@ import { ProductDetailScreen } from './src/screens/ProductDetailScreen';
 import { ShopScreen } from './src/screens/ShopScreen';
 import { TrackOrderScreen } from './src/screens/TrackOrderScreen';
 import { WishlistScreen } from './src/screens/WishlistScreen';
+import { StaffQuickAddScreen } from './src/screens/StaffQuickAddScreen';
+import { StaffBarcodeScanScreen } from './src/screens/StaffBarcodeScanScreen';
 import { useMobileAuthStore } from './src/stores/auth-store';
 import { useMobileCartStore } from './src/stores/cart-store';
 import { useMobileWishlistStore } from './src/stores/wishlist-store';
@@ -197,6 +199,16 @@ export default function App() {
             name="HelpCenter"
             component={HelpCenterScreen}
             options={{ title: 'Help, Legal & Licenses' }}
+          />
+          <Stack.Screen
+            name="StaffQuickAdd"
+            component={StaffQuickAddScreen}
+            options={{ title: 'Quick Add & Barcodes' }}
+          />
+          <Stack.Screen
+            name="StaffBarcodeScan"
+            component={StaffBarcodeScanScreen}
+            options={{ title: 'Scan / Search & Reprint' }}
           />
         </Stack.Navigator>
       </NavigationContainer>
