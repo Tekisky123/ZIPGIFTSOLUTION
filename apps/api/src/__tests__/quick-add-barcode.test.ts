@@ -317,4 +317,43 @@ describe('Quick Add Product, Sequential GS-SKU, Code 128 Labels, Duplicate Preve
     expect(suggested.visibleAttributes.size).toBe('5×7');
     expect((suggested as unknown as Record<string, unknown>).sellingPrice).toBeUndefined();
   });
+
+  it('soft-deletes mistakenly added product via DELETE /catalog/products/:id cleanly', async () => {
+    const productId = '77777777-7777-4777-8777-777777777777';
+    const variantId = '88888888-8888-4888-8888-888888888888';
+    const productUpdateSpy = vi.fn().mockResolvedValue({});
+    const variantUpdateSpy = vi.fn().mockResolvedValue({});
+    const balanceDeleteSpy = vi.fn().mockResolvedValue({});
+
+    vi.spyOn(prisma.product, 'findUnique').mockResolvedValue({
+      id: productId,
+      name: 'Mistaken Item',
+      slug: 'mistaken-item',
+      deletedAt: null,
+      variants: [{ id: variantId, sku: 'GS-000099' }],
+    } as never);
+    vi.spyOn(prisma, '$transaction').mockImplementation(async (fn: unknown) => {
+      const tx = {
+        orderItem: { count: vi.fn().mockResolvedValue(0) },
+        cartItem: { deleteMany: vi.fn().mockResolvedValue({}) },
+        wishlistItem: { deleteMany: vi.fn().mockResolvedValue({}) },
+        barcode: { deleteMany: vi.fn().mockResolvedValue({}) },
+        inventoryBalance: { deleteMany: balanceDeleteSpy },
+        productVariant: { updateMany: variantUpdateSpy },
+        product: { update: productUpdateSpy },
+      };
+      return (fn as (t: typeof tx) => Promise<unknown>)(tx);
+    });
+    vi.spyOn(prisma.auditLog, 'create').mockResolvedValue({} as never);
+
+    const res = await request(app)
+      .delete(`/api/v1/catalog/products/${productId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.deleted).toBe(true);
+    expect(variantUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(productUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(balanceDeleteSpy).toHaveBeenCalledTimes(1);
+  });
 });

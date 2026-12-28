@@ -83,6 +83,7 @@ export default function AdminCatalogPage() {
   const [labelPdfUrl, setLabelPdfUrl] = useState<string | null>(null);
   const [printingLabels, setPrintingLabels] = useState(false);
   const [printVariantsModal, setPrintVariantsModal] = useState<PrintableVariantItem[] | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
 
   // Create Product Form (with Main -> Subcategory & Opening Stock)
@@ -256,6 +257,34 @@ export default function AdminCatalogPage() {
   function closeLabelPreview() {
     if (labelPdfUrl) URL.revokeObjectURL(labelPdfUrl);
     setLabelPdfUrl(null);
+  }
+
+  async function handleDeleteProduct(product: ProductItem) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Delete "${product.name}"? It will be removed from Catalog, Storefront, Mobile App & POS immediately.`,
+      )
+    ) {
+      return;
+    }
+
+    setError(null);
+    setMessage(null);
+    setDeletingId(product.id);
+    try {
+      const res = await apiFetch<{ deleted: boolean }>(`/catalog/products/${product.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.success) {
+        setError(res.error?.message ?? 'Failed to delete product');
+        return;
+      }
+      setMessage(`Deleted "${product.name}" from Catalog, Storefront & POS.`);
+      await loadCatalog();
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   return (
@@ -683,6 +712,14 @@ export default function AdminCatalogPage() {
                           Print / Reprint
                         </button>
                       ) : null}
+                      <button
+                        type="button"
+                        disabled={!user || deletingId === p.id}
+                        onClick={() => void handleDeleteProduct(p)}
+                        className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        {deletingId === p.id ? 'Deleting...' : 'Delete'}
+                      </button>
                     </div>
                   </div>
                 );

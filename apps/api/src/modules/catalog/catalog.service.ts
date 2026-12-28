@@ -570,6 +570,78 @@ export const CatalogService = {
     return updated;
   },
 
+  async deleteProduct(productId: string, actorUserId: string, ip?: string | null) {
+    const existing = await prisma.product.findUnique({
+      where: { id: productId },
+      include: {
+        variants: {
+          where: { deletedAt: null },
+          select: { id: true, sku: true },
+        },
+      },
+    });
+    if (!existing || existing.deletedAt) {
+      throw new AppError('Product not found', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const variantIds = existing.variants.map((v) => v.id);
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      if (variantIds.length > 0) {
+        const orderRefs = await tx.orderItem.count({
+          where: { variantId: { in: variantIds } },
+        });
+
+        await tx.cartItem.deleteMany({ where: { variantId: { in: variantIds } } });
+        await tx.wishlistItem.deleteMany({ where: { variantId: { in: variantIds } } });
+        await tx.barcode.deleteMany({ where: { variantId: { in: variantIds } } });
+
+        if (orderRefs === 0) {
+          await tx.inventoryBalance.deleteMany({
+            where: { variantId: { in: variantIds } },
+          });
+        }
+
+        await tx.productVariant.updateMany({
+          where: { productId },
+          data: {
+            deletedAt: now,
+            isActive: false,
+          },
+        });
+      }
+
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          deletedAt: now,
+          status: 'ARCHIVED',
+          slug: `${existing.slug}-del-${now.getTime().toString(36)}`.slice(0, 220),
+        },
+      });
+    });
+
+    await AuditService.record({
+      actorUserId,
+      action: 'PRODUCT_DELETED',
+      entityType: 'Product',
+      entityId: productId,
+      beforeState: {
+        name: existing.name,
+        slug: existing.slug,
+        skus: existing.variants.map((v) => v.sku),
+      },
+      ipAddress: ip,
+    });
+
+    return {
+      id: productId,
+      name: existing.name,
+      deleted: true,
+    };
+  },
+
   async bulkCreateProducts(
     input: BulkCreateProductsInput,
     actorUserId: string,

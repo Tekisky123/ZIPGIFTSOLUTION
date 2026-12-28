@@ -106,6 +106,10 @@ export function QuickAddProductPanel({
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [lastCreatedPrintItems, setLastCreatedPrintItems] = useState<PrintableVariantItem[]>([]);
+  const [lastCreatedProduct, setLastCreatedProduct] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  const [deletingLast, setDeletingLast] = useState(false);
   const [printModalItems, setPrintModalItems] = useState<PrintableVariantItem[] | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `qa-${Date.now()}`
@@ -142,7 +146,38 @@ export function QuickAddProductPanel({
         }
       });
     }, 300);
-    return () => clearTimeout(timer);
+    async function handleDeleteLastAdded() {
+    if (!lastCreatedProduct) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Delete mistakenly added "${lastCreatedProduct.name}"? It will be removed immediately from Catalog, Storefront & POS.`,
+      )
+    ) {
+      return;
+    }
+    setDeletingLast(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await apiFetch<{ deleted: boolean }>(
+        `/catalog/products/${lastCreatedProduct.id}`,
+        { method: 'DELETE' },
+      );
+      if (!res.success) {
+        setError(res.error?.message ?? 'Failed to delete product');
+        return;
+      }
+      setSuccessMsg(`Deleted "${lastCreatedProduct.name}".`);
+      setLastCreatedProduct(null);
+      setLastCreatedPrintItems([]);
+      await onCreated();
+    } finally {
+      setDeletingLast(false);
+    }
+  }
+
+  return () => clearTimeout(timer);
   }, [name, variants, disabled]);
 
   async function handlePhotoSelected(e: React.ChangeEvent<HTMLInputElement>) {
@@ -335,6 +370,7 @@ export function QuickAddProductPanel({
       }));
 
       setLastCreatedPrintItems(printable);
+      setLastCreatedProduct({ id: createdProduct.id, name: createdProduct.name });
       setSuccessMsg(
         `Saved "${createdProduct.name}" · SKU: ${printable.map((p) => p.sku).join(', ')} (Code 128 ready in POS, Admin & Storefront)`,
       );
@@ -365,6 +401,37 @@ export function QuickAddProductPanel({
     }
   }
 
+  async function handleDeleteLastAdded() {
+    if (!lastCreatedProduct) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Delete mistakenly added "${lastCreatedProduct.name}"? It will be removed immediately from Catalog, Storefront & POS.`,
+      )
+    ) {
+      return;
+    }
+    setDeletingLast(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await apiFetch<{ deleted: boolean }>(
+        `/catalog/products/${lastCreatedProduct.id}`,
+        { method: 'DELETE' },
+      );
+      if (!res.success) {
+        setError(res.error?.message ?? 'Failed to delete product');
+        return;
+      }
+      setSuccessMsg(`Deleted "${lastCreatedProduct.name}".`);
+      setLastCreatedProduct(null);
+      setLastCreatedPrintItems([]);
+      await onCreated();
+    } finally {
+      setDeletingLast(false);
+    }
+  }
+
   return (
     <div className="mt-6 space-y-5">
       <div className="rounded-2xl border border-gold-500/40 bg-white p-5 shadow-sm">
@@ -378,13 +445,25 @@ export function QuickAddProductPanel({
             </p>
           </div>
           {lastCreatedPrintItems.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setPrintModalItems(lastCreatedPrintItems)}
-              className="rounded-lg border border-gold-500 bg-gold-50 px-3 py-1.5 text-xs font-bold text-navy-900 hover:bg-gold-100"
-            >
-              Reprint Last ({lastCreatedPrintItems.map((i) => i.sku).join(', ')})
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPrintModalItems(lastCreatedPrintItems)}
+                className="rounded-lg border border-gold-500 bg-gold-50 px-3 py-1.5 text-xs font-bold text-navy-900 hover:bg-gold-100"
+              >
+                Reprint Last ({lastCreatedPrintItems.map((i) => i.sku).join(', ')})
+              </button>
+              {lastCreatedProduct ? (
+                <button
+                  type="button"
+                  disabled={deletingLast}
+                  onClick={() => void handleDeleteLastAdded()}
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  {deletingLast ? 'Deleting...' : 'Delete Last'}
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
 

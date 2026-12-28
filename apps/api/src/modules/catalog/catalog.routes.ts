@@ -317,6 +317,26 @@ catalogRouter.patch(
   }
 );
 
+catalogRouter.delete(
+  '/products/:id',
+  authenticate,
+  requirePortal(PORTALS.ADMIN),
+  requirePermission(PERMISSIONS.CATALOG_WRITE),
+  validateRequest({ params: z.object({ id: uuidSchema }) }),
+  async (req, res, next) => {
+    try {
+      const deleted = await CatalogService.deleteProduct(
+        String(req.params.id),
+        req.auth!.sub,
+        req.ip
+      );
+      res.status(200).json({ success: true, data: deleted });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 catalogRouter.patch(
   '/variants/:id',
   authenticate,
