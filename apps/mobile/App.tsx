@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
@@ -29,6 +29,7 @@ import { useMobileAuthStore } from './src/stores/auth-store';
 import { useMobileCartStore } from './src/stores/cart-store';
 import { useMobileWishlistStore } from './src/stores/wishlist-store';
 import { COLORS } from './src/theme/colors';
+import { BrandSplashScreen } from './src/components/BrandSplashScreen';
 import { SpinOfferModal } from './src/components/SpinOfferModal';
 
 const Tab = createBottomTabNavigator<CustomerTabParamList>();
@@ -102,12 +103,31 @@ function CustomerTabs() {
 
 export default function App() {
   const hydrateAuth = useMobileAuthStore((s) => s.hydrate);
+  const authHydrated = useMobileAuthStore((s) => s.hydrated);
   const syncWishlist = useMobileWishlistStore((s) => s.syncFromServer);
   const [currentRoute, setCurrentRoute] = useState<string>('HomeTab');
+  const [minSplashElapsed, setMinSplashElapsed] = useState(false);
+  const [splashDismissed, setSplashDismissed] = useState(false);
 
   useEffect(() => {
     void hydrateAuth().then(() => syncWishlist());
   }, [hydrateAuth, syncWishlist]);
+
+  useEffect(() => {
+    const minTimer = setTimeout(() => setMinSplashElapsed(true), 950);
+    const safetyTimer = setTimeout(() => {
+      setMinSplashElapsed(true);
+    }, 2400);
+    return () => {
+      clearTimeout(minTimer);
+      clearTimeout(safetyTimer);
+    };
+  }, []);
+
+  const splashReady = authHydrated && minSplashElapsed;
+  const handleSplashFinish = useCallback(() => {
+    setSplashDismissed(true);
+  }, []);
 
   return (
     <SafeAreaProvider>
@@ -180,7 +200,10 @@ export default function App() {
           />
         </Stack.Navigator>
       </NavigationContainer>
-      <SpinOfferModal currentRoute={currentRoute} />
+      <SpinOfferModal currentRoute={splashDismissed ? currentRoute : undefined} />
+      {!splashDismissed ? (
+        <BrandSplashScreen ready={splashReady} onFinish={handleSplashFinish} />
+      ) : null}
     </SafeAreaProvider>
   );
 }
