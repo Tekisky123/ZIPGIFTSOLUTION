@@ -190,44 +190,68 @@ export function BarcodePrintModal({
             ) : null}
 
             {/* Label visual mockup */}
-            {primaryPreview ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Sticker Content Preview
-                </div>
-                <div className="mx-auto max-w-[230px] rounded border border-dashed border-slate-400 bg-white px-3 py-2 text-center shadow-sm">
-                  <div className="truncate text-[11px] font-bold text-slate-900">
-                    {primaryPreview.productName}
-                    {primaryPreview.variantName &&
-                    primaryPreview.variantName.toLowerCase() !== 'standard'
-                      ? ` (${primaryPreview.variantName})`
-                      : ''}
+            {primaryPreview ? (() => {
+              const effSell = primaryPreview.sellingPrice;
+              const rawMrp = primaryPreview.mrp ?? effSell;
+              const effMrp = rawMrp > 0 ? Math.max(rawMrp, effSell) : effSell;
+              const saveAmt = Number((effMrp - effSell).toFixed(2));
+              const hasSave = saveAmt > 0 && effMrp > 0;
+              const savePct = hasSave ? Math.round((saveAmt / effMrp) * 100) : 0;
+              const fmtAmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+              return (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Retail Sticker Preview
                   </div>
-                  <div className="my-1.5 flex h-8 items-center justify-center gap-[1.5px] px-3">
-                    {[2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 2, 2, 1, 3, 1, 2, 1, 1, 2, 3, 1, 2].map(
-                      (w, idx) => (
-                        <span
-                          key={idx}
-                          className="inline-block h-full bg-slate-950"
-                          style={{ width: `${w * 1.6}px` }}
-                        />
-                      ),
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-900">
-                    <span className="font-mono">{primaryPreview.sku}</span>
+                  <div className="mx-auto max-w-[270px] rounded border border-dashed border-slate-400 bg-white px-3 py-2 text-center shadow-sm">
+                    <div className="border-b border-black pb-0.5 text-[9px] font-black tracking-[0.16em] text-black">
+                      GIFT SOLUTION
+                    </div>
+                    <div className="mt-1 truncate text-[11px] font-bold text-black">
+                      {primaryPreview.productName}
+                      {primaryPreview.variantName &&
+                      primaryPreview.variantName.toLowerCase() !== 'standard'
+                        ? ` (${primaryPreview.variantName})`
+                        : ''}
+                    </div>
+                    <div className="my-1 flex h-8 items-center justify-center gap-[1.5px] px-4">
+                      {[2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 2, 2, 1, 3, 1, 2, 1, 1, 2, 3, 1, 2].map(
+                        (w, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-block h-full bg-black"
+                            style={{ width: `${w * 1.5}px` }}
+                          />
+                        ),
+                      )}
+                    </div>
+                    <div className="font-mono text-[9px] font-bold text-black">
+                      {primaryPreview.barcode && primaryPreview.barcode !== primaryPreview.sku
+                        ? `${primaryPreview.barcode} | SKU: ${primaryPreview.sku}`
+                        : `SKU: ${primaryPreview.sku}`}
+                    </div>
                     {showPrice ? (
-                      <span>
-                        {priceType === 'MRP' ? 'MRP ' : ''}₹
-                        {priceType === 'MRP'
-                          ? (primaryPreview.mrp ?? primaryPreview.sellingPrice)
-                          : primaryPreview.sellingPrice}
-                      </span>
+                      <div className="mt-1 space-y-1">
+                        <div className="text-[8.5px] text-black">
+                          MRP: ₹{fmtAmt(effMrp)} (Inclusive of all taxes)
+                        </div>
+                        <div className="flex items-stretch gap-1">
+                          <div className="flex-1 bg-black px-2 py-0.5 text-[10px] font-extrabold text-white">
+                            OUR PRICE ₹{fmtAmt(effSell)}
+                          </div>
+                          {hasSave ? (
+                            <div className="flex items-center border border-black px-1.5 py-0.5 text-[8.5px] font-bold text-black">
+                              YOU SAVE ₹{fmtAmt(saveAmt)} ({savePct}% OFF)
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
                     ) : null}
                   </div>
                 </div>
-              </div>
-            ) : null}
+              );
+            })() : null}
 
             {/* Printer / Sheet Size */}
             <div className="space-y-1.5">
