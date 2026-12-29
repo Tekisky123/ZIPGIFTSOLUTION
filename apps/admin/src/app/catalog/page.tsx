@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BrandLogo, StatusBadge } from '@gso/ui';
+import { BrandLogo } from '@gso/ui';
 import { PaginationBar } from '../../components/PaginationBar';
 import {
   AdminCatalogBulkPanel,
@@ -12,40 +12,21 @@ import {
   AdminCategoryManager,
   type ManagedCategoryItem,
 } from '../../components/AdminCategoryManager';
-import {
-  AdminProductEditModal,
-  type EditableProductItem,
-} from '../../components/AdminProductEditModal';
+import { AdminProductEditModal } from '../../components/AdminProductEditModal';
 import {
   BarcodePrintModal,
   type PrintableVariantItem,
 } from '../../components/BarcodePrintModal';
 import { QuickAddProductPanel } from '../../components/QuickAddProductPanel';
+import {
+  ProductCatalogTable,
+  type CatalogTableProductItem,
+} from '../../components/catalog/ProductCatalogTable';
+import { ProductCreateDrawer } from '../../components/catalog/ProductCreateDrawer';
 import { apiFetch, apiFetchBlob } from '../../lib/api';
 import { useAdminAuthStore } from '../../stores/auth-store';
 
-interface ProductItem extends EditableProductItem {
-  category: {
-    id: string;
-    name: string;
-    slug?: string;
-    parentId?: string | null;
-    parent?: { id: string; name: string; slug?: string } | null;
-  };
-  gstSlab: { id: string; name: string; ratePercent: string };
-  images: Array<{ url: string }>;
-  variants: Array<{
-    id: string;
-    sku: string;
-    variantName: string;
-    sellingPrice: string;
-    purchasePrice: string;
-    mrp?: string;
-    discountPrice?: string | null;
-    barcodes: Array<{ barcode: string }>;
-    inventoryBalances?: Array<{ availableQty: string | number }>;
-  }>;
-}
+type ProductItem = CatalogTableProductItem;
 
 type CatalogTab = 'quick' | 'products' | 'bulk' | 'categories';
 
@@ -83,7 +64,10 @@ export default function AdminCatalogPage() {
   const [labelPdfUrl, setLabelPdfUrl] = useState<string | null>(null);
   const [printingLabels, setPrintingLabels] = useState(false);
   const [printVariantsModal, setPrintVariantsModal] = useState<PrintableVariantItem[] | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
+  const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
+  const [creatingProduct, setCreatingProduct] = useState(false);
 
   // Create Product Form (with Main -> Subcategory & Opening Stock)
   const [name, setName] = useState('');
@@ -184,51 +168,57 @@ export default function AdminCatalogPage() {
     const activeBranchId = useAdminAuthStore.getState().activeBranchId;
     const stockQty = Math.max(0, Number(openingStock || 0));
 
-    const res = await apiFetch('/catalog/products', {
-      method: 'POST',
-      body: JSON.stringify({
-        name,
-        categoryId: effectiveCategoryId,
-        gstSlabId,
-        ...(activeBranchId && activeBranchId !== 'ALL'
-          ? { openingStockBranchId: activeBranchId }
-          : {}),
-        isCustomizable,
-        ...(imageUrl.trim()
-          ? { images: [{ url: imageUrl.trim(), isPrimary: true, sortOrder: 0 }] }
-          : {}),
-        variants: [
-          {
-            variantName: [color, size].filter(Boolean).join(' / ') || 'Standard',
-            color: color || undefined,
-            size: size || undefined,
-            purchasePrice: Number(purchasePrice),
-            mrp: Number(mrp),
-            sellingPrice: Number(sellingPrice),
-            discountPrice:
-              discountPrice.trim() && Number(discountPrice) > 0 ? Number(discountPrice) : null,
-            openingStock: stockQty,
-          },
-        ],
-      }),
-    });
+    setCreatingProduct(true);
+    try {
+      const res = await apiFetch('/catalog/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          categoryId: effectiveCategoryId,
+          gstSlabId,
+          ...(activeBranchId && activeBranchId !== 'ALL'
+            ? { openingStockBranchId: activeBranchId }
+            : {}),
+          isCustomizable,
+          ...(imageUrl.trim()
+            ? { images: [{ url: imageUrl.trim(), isPrimary: true, sortOrder: 0 }] }
+            : {}),
+          variants: [
+            {
+              variantName: [color, size].filter(Boolean).join(' / ') || 'Standard',
+              color: color || undefined,
+              size: size || undefined,
+              purchasePrice: Number(purchasePrice),
+              mrp: Number(mrp),
+              sellingPrice: Number(sellingPrice),
+              discountPrice:
+                discountPrice.trim() && Number(discountPrice) > 0 ? Number(discountPrice) : null,
+              openingStock: stockQty,
+            },
+          ],
+        }),
+      });
 
-    if (!res.success) {
-      setError(res.error?.message ?? 'Failed to create product');
-      return;
+      if (!res.success) {
+        setError(res.error?.message ?? 'Failed to create product');
+        return;
+      }
+
+      setName('');
+      setColor('');
+      setSize('');
+      setImageUrl('');
+      setDiscountPrice('');
+      setCreateDrawerOpen(false);
+      setMessage(
+        stockQty > 0
+          ? `Product created with SKU, EAN-13 barcode & ${stockQty} opening stock (live on Storefront & POS)!`
+          : 'Product created with auto-generated SKU & EAN-13 barcode.',
+      );
+      await loadCatalog();
+    } finally {
+      setCreatingProduct(false);
     }
-
-    setName('');
-    setColor('');
-    setSize('');
-    setImageUrl('');
-    setDiscountPrice('');
-    setMessage(
-      stockQty > 0
-        ? `Product created with SKU, EAN-13 barcode & ${stockQty} opening stock (live on Storefront & POS)!`
-        : 'Product created with auto-generated SKU & EAN-13 barcode.',
-    );
-    await loadCatalog();
   }
 
   async function handleDownloadLabels(variantIds: string[]) {
@@ -258,47 +248,111 @@ export default function AdminCatalogPage() {
     setLabelPdfUrl(null);
   }
 
+  async function handleDeleteProduct(product: ProductItem) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Delete "${product.name}"? It will be removed from Catalog, Storefront, Mobile App & POS immediately.`,
+      )
+    ) {
+      return;
+    }
+
+    setError(null);
+    setMessage(null);
+    setDeletingId(product.id);
+    try {
+      const res = await apiFetch<{ deleted: boolean }>(`/catalog/products/${product.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.success) {
+        setError(res.error?.message ?? 'Failed to delete product');
+        return;
+      }
+      setMessage(`Deleted "${product.name}" from Catalog, Storefront & POS.`);
+      await loadCatalog();
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const hasActiveFilters = Boolean(search.trim() || filterMainCatId || filterSubCatId);
+  const visibleCategoryCount = categories.filter((c) => c.slug !== 'test').length;
+
+  function resetFilters() {
+    setSearch('');
+    setFilterMainCatId('');
+    setFilterSubCatId('');
+    setPage(1);
+  }
+
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+    <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+      <header className="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-center lg:justify-between">
         <BrandLogo subtitle="Product, Bulk Import & Category Catalog" />
-        <div className="flex flex-wrap items-center gap-2">
-          {(['quick', 'products', 'bulk', 'categories'] as const).map((t) => {
-            const labels: Record<CatalogTab, string> = {
-              quick: 'Quick Add & Print',
-              products: 'Products & Add Item',
-              bulk: 'Bulk Add & Excel/CSV',
-              categories: `Categories (${categories.filter((c) => c.slug !== 'test').length})`,
-            };
-            return (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-                  tab === t
-                    ? 'bg-navy-900 text-gold-400 shadow-sm'
-                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {labels[t]}
-              </button>
-            );
-          })}
+        <nav
+          aria-label="Catalog sections"
+          className="flex flex-wrap items-center justify-between gap-2.5 lg:justify-end"
+        >
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1">
+            {(['quick', 'products', 'bulk', 'categories'] as const).map((t) => {
+              const labels: Record<CatalogTab, string> = {
+                quick: 'Quick Add & Print',
+                products: 'Products & Add Item',
+                bulk: 'Bulk Add & Excel/CSV',
+                categories: `Categories (${visibleCategoryCount})`,
+              };
+              const isActive = tab === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTab(t)}
+                  className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                    isActive
+                      ? 'bg-navy-900 text-gold-400 shadow-sm'
+                      : 'text-slate-600 hover:bg-white/80 hover:text-navy-900'
+                  }`}
+                >
+                  {labels[t]}
+                </button>
+              );
+            })}
+          </div>
+
           <Link
             href="/"
-            className="ml-2 text-sm font-medium text-navy-900 hover:text-gold-600 hover:underline"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-navy-900 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
           >
-            ← Dashboard
+            <span>←</span>
+            <span>Dashboard</span>
           </Link>
-        </div>
+        </nav>
       </header>
 
       {error ? (
-        <div className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</div>
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-xs font-semibold text-rose-600 hover:text-rose-800"
+          >
+            Dismiss
+          </button>
+        </div>
       ) : null}
       {message ? (
-        <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          <span>{message}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+          >
+            Dismiss
+          </button>
+        </div>
       ) : null}
 
       {tab === 'quick' ? (
@@ -311,257 +365,72 @@ export default function AdminCatalogPage() {
       ) : null}
 
       {tab === 'products' ? (
-        <div className="mt-6 grid gap-6 lg:grid-cols-3">
-          {/* Left: Single Product Form with Main -> Subcategory & Opening Stock */}
-          <form
-            onSubmit={handleCreateProduct}
-            className="h-fit space-y-3 rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200"
-          >
-            <h2 className="text-base font-bold text-slate-900">New Gift Product</h2>
-            {!user ? (
-              <p className="text-xs text-amber-700">Sign in to create or edit catalog items.</p>
-            ) : null}
-
-            <input
-              type="text"
-              required
-              placeholder="Product Name (e.g. Velvet Rose Hamper)"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-
+        <section className="mt-6 overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+          {/* Catalog Header Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                1. Main Category (Department / Occasion)
-              </label>
-              <select
-                value={mainCategoryId}
-                onChange={(e) => {
-                  const nextMain = e.target.value;
-                  setMainCategoryId(nextMain);
-                  const firstChild = categories.find((c) => c.parentId === nextMain);
-                  setSubCategoryId(firstChild?.id ?? '');
-                }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                {mainCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                2. Subcategory ({subCategoriesForCreate.length} available)
-              </label>
-              <select
-                value={subCategoryId}
-                onChange={(e) => setSubCategoryId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="">
-                  Direct under {mainCategories.find((c) => c.id === mainCategoryId)?.name ?? 'Main'}
-                </option>
-                {subCategoriesForCreate.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">GST Slab</label>
-              <select
-                value={gstSlabId}
-                onChange={(e) => setGstSlabId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                {gstSlabs.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} (HSN {s.hsnCode})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                placeholder="Color"
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Size"
-                value={size}
-                onChange={(e) => setSize(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">Buy ₹</label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  value={purchasePrice}
-                  onChange={(e) => setPurchasePrice(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
-                />
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-base font-bold text-navy-900 sm:text-lg">Products</h1>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-700 ring-1 ring-slate-200">
+                  {totalProducts}
+                </span>
               </div>
-              <div>
-                <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">MRP ₹</label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  value={mrp}
-                  onChange={(e) => setMrp(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">Sell ₹ *</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  value={sellingPrice}
-                  onChange={(e) => setSellingPrice(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">Offer Price ₹</label>
-                <input
-                  type="number"
-                  min="0"
-                  placeholder="Optional"
-                  value={discountPrice}
-                  onChange={(e) => setDiscountPrice(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
-                />
-              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {!user
+                  ? 'Sign in to create, edit, restock, or print barcode labels.'
+                  : 'Full catalog inventory, pricing, SKUs, and barcode label printing.'}
+              </p>
             </div>
-
-            <div>
-              <label className="mb-0.5 block text-[11px] font-semibold text-slate-600">
-                Opening Stock Qty (Immediate Storefront &amp; POS Stock)
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={openingStock}
-                onChange={(e) => setOpeningStock(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Product Photo (Optional)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Paste URL or upload →"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <label className="cursor-pointer rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-100">
-                  {uploadingPhoto ? '...' : 'Upload'}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={!user || uploadingPhoto}
-                    onChange={(e) => void handleProductPhotoUpload(e)}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 text-xs text-slate-700">
-              <input
-                type="checkbox"
-                checked={isCustomizable}
-                onChange={(e) => setIsCustomizable(e.target.checked)}
-              />
-              Supports Gift Personalisation (message / photo / custom name)
-            </label>
 
             <button
-              type="submit"
-              disabled={!user}
-              className="w-full rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-gold-400 ring-1 ring-gold-500/50 hover:bg-navy-800 disabled:opacity-50"
+              type="button"
+              onClick={() => setCreateDrawerOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-xs font-bold text-gold-400 shadow-sm ring-1 ring-gold-500/40 transition hover:bg-navy-800"
             >
-              Create Product
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" />
+              </svg>
+              <span>Add Product</span>
             </button>
-          </form>
+          </div>
 
-          {/* Right: Filterable Catalog List */}
-          <div className="rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200 lg:col-span-2">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-bold text-slate-900">Catalog ({totalProducts})</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5 text-xs text-slate-600">
-                  Copies:
-                  <select
-                    value={labelCopies}
-                    onChange={(e) => setLabelCopies(Number(e.target.value))}
-                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
-                  >
-                    {[1, 3, 6, 12, 24].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {products.length > 0 ? (
-                  <button
-                    type="button"
-                    disabled={!user || printingLabels}
-                    onClick={() =>
-                      void handleDownloadLabels(products.flatMap((p) => p.variants.map((v) => v.id)))
-                    }
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    {printingLabels ? 'Generating...' : 'Print All Labels'}
-                  </button>
-                ) : null}
+          {/* Search, Category Filters & Label Toolbar */}
+          <div className="flex flex-col gap-3 border-y border-slate-200 bg-slate-50/70 px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="grid flex-1 gap-2 sm:grid-cols-3 lg:max-w-3xl">
+              <div className="relative">
+                <svg
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+                <input
+                  type="search"
+                  placeholder="Search name, SKU, barcode..."
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-navy-900 focus:outline-none"
+                />
               </div>
-            </div>
 
-            {/* Search + Main Category + Subcategory Filter Bar */}
-            <div className="mb-4 grid gap-2 sm:grid-cols-3">
-              <input
-                type="search"
-                placeholder="Search name, SKU, barcode..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-              />
               <select
+                aria-label="Filter by main category"
                 value={filterMainCatId}
                 onChange={(e) => {
                   setFilterMainCatId(e.target.value);
                   setFilterSubCatId('');
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-navy-900 focus:outline-none"
               >
                 <option value="">All Main Categories</option>
                 {mainCategories.map((c) => (
@@ -570,14 +439,16 @@ export default function AdminCatalogPage() {
                   </option>
                 ))}
               </select>
+
               <select
+                aria-label="Filter by subcategory"
                 value={filterSubCatId}
                 disabled={!filterMainCatId || subCategoriesForFilter.length === 0}
                 onChange={(e) => {
                   setFilterSubCatId(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs disabled:bg-slate-50 disabled:text-slate-400"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-navy-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
               >
                 <option value="">
                   {filterMainCatId ? 'All Subcategories' : 'Pick main category first'}
@@ -590,104 +461,77 @@ export default function AdminCatalogPage() {
               </select>
             </div>
 
-            <div className="divide-y divide-slate-100">
-              {products.map((p) => {
-                const availQty = p.variants.reduce(
-                  (sum, v) =>
-                    sum + (v.inventoryBalances ?? []).reduce((s, b) => s + Number(b.availableQty), 0),
-                  0,
-                );
-                const catPath = p.category.parent
-                  ? `${p.category.parent.name} › ${p.category.name}`
-                  : p.category.name;
-                return (
-                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div className="flex items-start gap-3">
-                      {p.images[0]?.url ? (
-                        <img
-                          src={p.images[0].url}
-                          alt={p.name}
-                          className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[10px] font-semibold text-slate-400">
-                          No Photo
-                        </div>
-                      )}
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-slate-900">{p.name}</span>
-                          <StatusBadge
-                            label={availQty > 0 ? `${availQty} in stock` : 'Out of stock'}
-                            tone={availQty > 0 ? 'success' : 'danger'}
-                          />
-                          {p.isCustomizable ? <StatusBadge label="Personalised" tone="brand" /> : null}
-                          {p.status !== 'ACTIVE' ? (
-                            <StatusBadge label={p.status} tone="warning" />
-                          ) : null}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {catPath} · {p.gstSlab.name}
-                        </div>
-                        {p.variants.map((v) => (
-                          <div key={v.id} className="mt-1 text-xs text-slate-600">
-                            SKU: <span className="font-mono">{v.sku}</span> · Barcode:{' '}
-                            <span className="font-mono">{v.barcodes[0]?.barcode ?? '—'}</span> · Sell: ₹
-                            {v.discountPrice ?? v.sellingPrice}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-end">
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-xs font-semibold text-navy-700 hover:text-navy-900 hover:underline"
+                >
+                  Clear filters
+                </button>
+              ) : null}
 
-                    <div className="flex items-center gap-2">
-                      {availQty <= 0 && p.variants[0] ? (
-                        <Link
-                          href={`/inventory?variantId=${encodeURIComponent(p.variants[0].id)}`}
-                          className="rounded border border-gold-400 bg-gold-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-gold-100"
-                        >
-                          Restock →
-                        </Link>
-                      ) : null}
-                      <button
-                        type="button"
-                        disabled={!user}
-                        onClick={() => setEditingProduct(p)}
-                        className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-navy-900 hover:bg-slate-50 disabled:opacity-50"
-                      >
-                        Edit
-                      </button>
-                      {p.variants[0] ? (
-                        <button
-                          type="button"
-                          disabled={!user || printingLabels}
-                          onClick={() =>
-                            setPrintVariantsModal(
-                              p.variants.map((v) => ({
-                                variantId: v.id,
-                                productName: p.name,
-                                variantName: v.variantName,
-                                sku: v.sku,
-                                barcode: v.barcodes[0]?.barcode ?? v.sku,
-                                sellingPrice: Number(v.discountPrice ?? v.sellingPrice),
-                                mrp: v.mrp ? Number(v.mrp) : undefined,
-                                stockQty:
-                                  v.inventoryBalances?.reduce(
-                                    (s, b) => s + Number(b.availableQty),
-                                    0,
-                                  ) ?? 0,
-                              })),
-                            )
-                          }
-                          className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Print / Reprint
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                  <span>Copies:</span>
+                  <select
+                    aria-label="Label copies per variant"
+                    value={labelCopies}
+                    onChange={(e) => setLabelCopies(Number(e.target.value))}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-navy-900 focus:border-navy-900 focus:outline-none"
+                  >
+                    {[1, 3, 6, 12, 24].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {products.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={!user || printingLabels}
+                    onClick={() =>
+                      void handleDownloadLabels(products.flatMap((p) => p.variants.map((v) => v.id)))
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <svg
+                      className="h-3.5 w-3.5 text-slate-600"
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fillRule="evenodd"
+                        d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a2 2 0 002 2h6a2 2 0 002-2v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a2 2 0 00-2-2H7a2 2 0 00-2 2zm8 0H7v3h6V4zm0 8H7v4h6v-4z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                    <span>{printingLabels ? 'Generating...' : 'Print All Labels'}</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
+          </div>
+
+          {/* Product Catalog Table */}
+          <ProductCatalogTable
+            products={products}
+            userSignedIn={Boolean(user)}
+            printingLabels={printingLabels}
+            deletingId={deletingId}
+            hasActiveFilters={hasActiveFilters}
+            onEdit={(prod) => setEditingProduct(prod)}
+            onPrintVariants={(variants) => setPrintVariantsModal(variants)}
+            onDelete={handleDeleteProduct}
+            onResetFilters={resetFilters}
+            onOpenCreateDrawer={() => setCreateDrawerOpen(true)}
+          />
+
+          <div className="px-4 pb-4 sm:px-5">
             <PaginationBar
               page={page}
               pageSize={pageSize}
@@ -702,8 +546,51 @@ export default function AdminCatalogPage() {
               }}
             />
           </div>
-        </div>
+        </section>
       ) : null}
+
+      <ProductCreateDrawer
+        open={createDrawerOpen}
+        userSignedIn={Boolean(user)}
+        name={name}
+        mainCategoryId={mainCategoryId}
+        subCategoryId={subCategoryId}
+        gstSlabId={gstSlabId}
+        purchasePrice={purchasePrice}
+        mrp={mrp}
+        sellingPrice={sellingPrice}
+        discountPrice={discountPrice}
+        openingStock={openingStock}
+        color={color}
+        size={size}
+        imageUrl={imageUrl}
+        uploadingPhoto={uploadingPhoto}
+        isCustomizable={isCustomizable}
+        submitting={creatingProduct}
+        mainCategories={mainCategories}
+        subCategories={subCategoriesForCreate}
+        allCategories={categories}
+        gstSlabs={gstSlabs}
+        onClose={() => setCreateDrawerOpen(false)}
+        onSubmit={handleCreateProduct}
+        onChangeName={setName}
+        onChangeMainCategory={(nextMainId, nextFirstSubId) => {
+          setMainCategoryId(nextMainId);
+          setSubCategoryId(nextFirstSubId);
+        }}
+        onChangeSubCategory={setSubCategoryId}
+        onChangeGstSlab={setGstSlabId}
+        onChangePurchasePrice={setPurchasePrice}
+        onChangeMrp={setMrp}
+        onChangeSellingPrice={setSellingPrice}
+        onChangeDiscountPrice={setDiscountPrice}
+        onChangeOpeningStock={setOpeningStock}
+        onChangeColor={setColor}
+        onChangeSize={setSize}
+        onChangeImageUrl={setImageUrl}
+        onChangeCustomizable={setIsCustomizable}
+        onUploadPhoto={(e) => void handleProductPhotoUpload(e)}
+      />
 
       {tab === 'bulk' ? (
         <AdminCatalogBulkPanel

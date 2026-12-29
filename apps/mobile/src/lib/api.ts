@@ -80,9 +80,54 @@ async function parseJsonSafely<T>(res: Response): Promise<MobileApiEnvelope<T>> 
   }
 }
 
-export async function mobileApiFetch<T>(
+let inflightRefresh: Promise<string | null> | null = null;
+const inflightGets = new Map<string, Promise<MobileApiEnvelope<unknown>>>();
+
+async function refreshMobileAccessToken(baseUrl: string): Promise<string | null> {
+  if (inflightRefresh) return inflightRefresh;
+
+  inflightRefresh = (async () => {
+    const state = useMobileAuthStore.getState();
+    if (!state.refreshToken) return null;
+
+    try {
+      const refreshRes = await fetch(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Client-Platform': 'mobile',
+        },
+        body: JSON.stringify({
+          portal: state.user?.userType === 'STAFF' ? 'ADMIN' : 'STOREFRONT',
+          refreshToken: state.refreshToken,
+        }),
+      });
+
+      if (refreshRes.ok) {
+        const refreshJson = await parseJsonSafely<{
+          accessToken: string;
+          refreshToken?: string;
+        }>(refreshRes);
+        if (refreshJson.success && refreshJson.data?.accessToken) {
+          await state.setTokens(refreshJson.data.accessToken, refreshJson.data.refreshToken);
+          return refreshJson.data.accessToken;
+        }
+      }
+      await state.clearSession();
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+
+  return inflightRefresh;
+}
+
+async function executeMobileFetch<T>(
   path: string,
-  options: RequestInit = {},
+  options: RequestInit,
 ): Promise<MobileApiEnvelope<T>> {
   const state = useMobileAuthStore.getState();
   const baseUrl = state.apiBaseUrl;
@@ -112,41 +157,51 @@ export async function mobileApiFetch<T>(
   }
 
   if (res.status === 401 && state.refreshToken) {
-    try {
-      const refreshRes = await fetch(`${baseUrl}/auth/refresh`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Client-Platform': 'mobile',
-        },
-        body: JSON.stringify({
-          portal: state.user?.userType === 'STAFF' ? 'ADMIN' : 'STOREFRONT',
-          refreshToken: state.refreshToken,
-        }),
-      });
-
-      if (refreshRes.ok) {
-        const refreshJson = await parseJsonSafely<{
-          accessToken: string;
-          refreshToken?: string;
-        }>(refreshRes);
-        if (refreshJson.success && refreshJson.data?.accessToken) {
-          await state.setTokens(refreshJson.data.accessToken, refreshJson.data.refreshToken);
-          headers.set('Authorization', `Bearer ${refreshJson.data.accessToken}`);
-          res = await fetch(`${baseUrl}${path}`, {
-            ...options,
-            headers,
-          });
-        }
-      } else {
-        await state.clearSession();
+    const newAccessToken = await refreshMobileAccessToken(baseUrl);
+    if (newAccessToken) {
+      headers.set('Authorization', `Bearer ${newAccessToken}`);
+      try {
+        res = await fetch(`${baseUrl}${path}`, {
+          ...options,
+          headers,
+        });
+      } catch {
+        return {
+          success: false,
+          error: {
+            code: 'NETWORK_ERROR',
+            message: `Unable to reach server (${baseUrl}). Check your internet or Backend API URL in Account.`,
+          },
+        };
       }
-    } catch {
-      // Keep error envelope from original response if refresh fails due to network
     }
   }
 
   return parseJsonSafely<T>(res);
+}
+
+export async function mobileApiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<MobileApiEnvelope<T>> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const isDedupeEligible = method === 'GET' && !options.signal;
+
+  if (isDedupeEligible) {
+    const state = useMobileAuthStore.getState();
+    const key = `${state.apiBaseUrl}|${state.accessToken?.slice(-12) ?? 'anon'}|${path}`;
+    const existing = inflightGets.get(key);
+    if (existing) {
+      return existing as Promise<MobileApiEnvelope<T>>;
+    }
+    const reqPromise = executeMobileFetch<T>(path, options).finally(() => {
+      inflightGets.delete(key);
+    });
+    inflightGets.set(key, reqPromise as Promise<MobileApiEnvelope<unknown>>);
+    return reqPromise;
+  }
+
+  return executeMobileFetch<T>(path, options);
 }
 
 export async function mobileFetchBlob(

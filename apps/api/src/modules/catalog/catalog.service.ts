@@ -15,20 +15,23 @@ import type {
   UpdateProductInput,
   UpdateVariantInput,
 } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { AuditService } from '../audit/audit.service.js';
 import { postOpeningStockMovement } from './catalog.opening-stock.js';
 
 export const CatalogService = {
   // ---- CATEGORIES ----
   async listCategories() {
-    return prisma.category.findMany({
-      where: { deletedAt: null },
-      include: {
-        parent: { select: { id: true, name: true, slug: true } },
-        _count: { select: { products: true, children: true } },
-      },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    });
+    return ResponseCache.getOrSet('catalog:categories', 120_000, () =>
+      prisma.category.findMany({
+        where: { deletedAt: null },
+        include: {
+          parent: { select: { id: true, name: true, slug: true } },
+          _count: { select: { products: true, children: true } },
+        },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      })
+    );
   },
 
   async createCategory(input: CreateCategoryInput, actorUserId: string, ip?: string | null) {
@@ -56,6 +59,7 @@ export const CatalogService = {
       afterState: created,
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
     return created;
   },
 
@@ -90,6 +94,7 @@ export const CatalogService = {
       afterState: updated,
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
     return updated;
   },
 
@@ -115,15 +120,18 @@ export const CatalogService = {
       entityId: id,
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
     return deleted;
   },
 
   // ---- BRANDS & GST SLABS ----
   async listBrands() {
-    return prisma.brand.findMany({
-      where: { deletedAt: null },
-      orderBy: { name: 'asc' },
-    });
+    return ResponseCache.getOrSet('catalog:brands', 120_000, () =>
+      prisma.brand.findMany({
+        where: { deletedAt: null },
+        orderBy: { name: 'asc' },
+      })
+    );
   },
 
   async createBrand(input: CreateBrandInput, actorUserId: string, ip?: string | null) {
@@ -144,24 +152,29 @@ export const CatalogService = {
       afterState: created,
       ipAddress: ip,
     });
+    ResponseCache.invalidatePrefix('catalog:brands');
     return created;
   },
 
   async listGstSlabs() {
-    return prisma.gstTaxSlab.findMany({
-      where: { isActive: true },
-      orderBy: { ratePercent: 'asc' },
-    });
+    return ResponseCache.getOrSet('catalog:gst-slabs', 120_000, () =>
+      prisma.gstTaxSlab.findMany({
+        where: { isActive: true },
+        orderBy: { ratePercent: 'asc' },
+      })
+    );
   },
 
   async createGstSlab(input: { name: string; hsnCode: string; ratePercent: number }) {
-    return prisma.gstTaxSlab.create({
+    const created = await prisma.gstTaxSlab.create({
       data: {
         name: input.name,
         hsnCode: input.hsnCode,
         ratePercent: new Prisma.Decimal(input.ratePercent),
       },
     });
+    ResponseCache.invalidatePrefix('catalog:gst-slabs');
+    return created;
   },
 
   // ---- PRODUCTS & VARIANTS ----
@@ -176,139 +189,183 @@ export const CatalogService = {
     maxPrice?: number;
     inStockOnly?: boolean;
   }) {
-    const where: Prisma.ProductWhereInput = {
-      deletedAt: null,
-      ...(params.brandId ? { brandId: params.brandId } : {}),
-      ...(params.status ? { status: params.status } : {}),
-    };
+    const cacheKey = `catalog:products:${JSON.stringify({
+      p: params.page,
+      l: params.limit,
+      s: params.search ?? '',
+      c: params.categoryId ?? '',
+      b: params.brandId ?? '',
+      st: params.status ?? '',
+      min: params.minPrice ?? '',
+      max: params.maxPrice ?? '',
+      is: Boolean(params.inStockOnly),
+    })}`;
 
-    if (params.categoryId) {
-      const childCats = await prisma.category.findMany({
-        where: { parentId: params.categoryId, deletedAt: null },
-        select: { id: true },
-      });
-      where.categoryId =
-        childCats.length > 0
-          ? { in: [params.categoryId, ...childCats.map((c) => c.id)] }
-          : params.categoryId;
-    }
+    return ResponseCache.getOrSet(cacheKey, 20_000, async () => {
+      const where: Prisma.ProductWhereInput = {
+        deletedAt: null,
+        ...(params.brandId ? { brandId: params.brandId } : {}),
+        ...(params.status ? { status: params.status } : {}),
+      };
 
-    if (params.search) {
-      where.OR = [
-        { name: { contains: params.search, mode: 'insensitive' } },
-        { tags: { has: params.search.toLowerCase() } },
-        {
-          variants: {
-            some: {
-              OR: [
-                { sku: { contains: params.search, mode: 'insensitive' } },
-                { barcodes: { some: { barcode: { contains: params.search } } } },
-              ],
+      if (params.categoryId) {
+        const allCategories = await this.listCategories();
+        const childIds = allCategories
+          .filter((c) => c.parentId === params.categoryId)
+          .map((c) => c.id);
+        where.categoryId =
+          childIds.length > 0 ? { in: [params.categoryId, ...childIds] } : params.categoryId;
+      }
+
+      if (params.search) {
+        where.OR = [
+          { name: { contains: params.search, mode: 'insensitive' } },
+          { tags: { has: params.search.toLowerCase() } },
+          {
+            variants: {
+              some: {
+                OR: [
+                  { sku: { contains: params.search, mode: 'insensitive' } },
+                  { barcodes: { some: { barcode: { contains: params.search } } } },
+                ],
+              },
             },
           },
-        },
-      ];
-    }
+        ];
+      }
 
-    if (params.minPrice !== undefined || params.maxPrice !== undefined || params.inStockOnly) {
-      where.variants = {
-        some: {
-          deletedAt: null,
-          ...(params.minPrice !== undefined || params.maxPrice !== undefined
-            ? {
-                sellingPrice: {
-                  ...(params.minPrice !== undefined
-                    ? { gte: new Prisma.Decimal(params.minPrice) }
-                    : {}),
-                  ...(params.maxPrice !== undefined
-                    ? { lte: new Prisma.Decimal(params.maxPrice) }
-                    : {}),
-                },
-              }
-            : {}),
-          ...(params.inStockOnly
-            ? {
+      if (params.minPrice !== undefined || params.maxPrice !== undefined || params.inStockOnly) {
+        where.variants = {
+          some: {
+            deletedAt: null,
+            ...(params.minPrice !== undefined || params.maxPrice !== undefined
+              ? {
+                  sellingPrice: {
+                    ...(params.minPrice !== undefined
+                      ? { gte: new Prisma.Decimal(params.minPrice) }
+                      : {}),
+                    ...(params.maxPrice !== undefined
+                      ? { lte: new Prisma.Decimal(params.maxPrice) }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(params.inStockOnly
+              ? {
+                  isActive: true,
+                  inventoryBalances: {
+                    some: {
+                      availableQty: { gt: 0 },
+                      branch: { isDefault: true, isActive: true, deletedAt: null },
+                      warehouse: { isDamagedBin: false, isActive: true },
+                    },
+                  },
+                }
+              : {}),
+          },
+        };
+      }
+
+      const [items, total] = await Promise.all([
+        prisma.product.findMany({
+          where,
+          select: {
+            id: true,
+            categoryId: true,
+            brandId: true,
+            gstSlabId: true,
+            name: true,
+            slug: true,
+            shortDescription: true,
+            status: true,
+            isCustomizable: true,
+            isTaxInclusive: true,
+            hasVariants: true,
+            tags: true,
+            createdAt: true,
+            updatedAt: true,
+            category: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                parentId: true,
+                parent: { select: { id: true, name: true, slug: true } },
+              },
+            },
+            brand: { select: { id: true, name: true } },
+            gstSlab: { select: { id: true, name: true, hsnCode: true, ratePercent: true } },
+            images: {
+              select: { id: true, url: true, altText: true, sortOrder: true, isPrimary: true },
+              orderBy: { sortOrder: 'asc' },
+            },
+            variants: {
+              where: { deletedAt: null },
+              select: {
+                id: true,
+                productId: true,
+                sku: true,
+                variantName: true,
+                color: true,
+                size: true,
+                purchasePrice: true,
+                mrp: true,
+                sellingPrice: true,
+                discountPrice: true,
+                lowStockThreshold: true,
                 isActive: true,
+                createdAt: true,
+                barcodes: { select: { id: true, barcode: true, format: true, isPrimary: true } },
                 inventoryBalances: {
-                  some: {
-                    availableQty: { gt: 0 },
+                  where: {
                     branch: { isDefault: true, isActive: true, deletedAt: null },
                     warehouse: { isDamagedBin: false, isActive: true },
                   },
+                  select: { availableQty: true },
                 },
-              }
-            : {}),
-        },
-      };
-    }
-
-    const [items, total] = await Promise.all([
-      prisma.product.findMany({
-        where,
-        include: {
-          category: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              parentId: true,
-              parent: { select: { id: true, name: true, slug: true } },
+              },
+              orderBy: { createdAt: 'asc' },
             },
           },
-          brand: { select: { id: true, name: true } },
+          orderBy: { createdAt: 'desc' },
+          skip: (params.page - 1) * params.limit,
+          take: params.limit,
+        }),
+        prisma.product.count({ where }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page: params.page,
+          limit: params.limit,
+          total,
+          totalPages: Math.ceil(total / params.limit),
+        },
+      };
+    });
+  },
+
+  async getProductById(id: string) {
+    return ResponseCache.getOrSet(`catalog:product:${id}`, 20_000, async () => {
+      const product = await prisma.product.findUnique({
+        where: { id },
+        include: {
+          category: true,
+          brand: true,
           gstSlab: true,
           images: { orderBy: { sortOrder: 'asc' } },
           variants: {
             where: { deletedAt: null },
-            include: {
-              barcodes: true,
-              inventoryBalances: {
-                where: {
-                  branch: { isDefault: true, isActive: true, deletedAt: null },
-                  warehouse: { isDamagedBin: false, isActive: true },
-                },
-                select: { availableQty: true },
-              },
-            },
-            orderBy: { createdAt: 'asc' },
+            include: { barcodes: true },
           },
         },
-        orderBy: { createdAt: 'desc' },
-        skip: (params.page - 1) * params.limit,
-        take: params.limit,
-      }),
-      prisma.product.count({ where }),
-    ]);
-
-    return {
-      items,
-      meta: {
-        page: params.page,
-        limit: params.limit,
-        total,
-        totalPages: Math.ceil(total / params.limit),
-      },
-    };
-  },
-
-  async getProductById(id: string) {
-    const product = await prisma.product.findUnique({
-      where: { id },
-      include: {
-        category: true,
-        brand: true,
-        gstSlab: true,
-        images: { orderBy: { sortOrder: 'asc' } },
-        variants: {
-          where: { deletedAt: null },
-          include: { barcodes: true },
-        },
-      },
+      });
+      if (!product || product.deletedAt) {
+        throw new AppError('Product not found', 404, ErrorCodes.NOT_FOUND);
+      }
+      return product;
     });
-    if (!product || product.deletedAt) {
-      throw new AppError('Product not found', 404, ErrorCodes.NOT_FOUND);
-    }
-    return product;
   },
 
   async lookupBarcode(code: string) {
@@ -489,6 +546,7 @@ export const CatalogService = {
       afterState: { name: created.name, variantCount: created.variants.length },
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
 
     return created;
   },
@@ -566,8 +624,82 @@ export const CatalogService = {
       afterState: { name: updated.name, categoryId: updated.categoryId, status: updated.status },
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
 
     return updated;
+  },
+
+  async deleteProduct(productId: string, actorUserId: string, ip?: string | null) {
+    const existing = await prisma.product.findUnique({
+      where: { id: productId },
+      include: {
+        variants: {
+          where: { deletedAt: null },
+          select: { id: true, sku: true },
+        },
+      },
+    });
+    if (!existing || existing.deletedAt) {
+      throw new AppError('Product not found', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const variantIds = existing.variants.map((v) => v.id);
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      if (variantIds.length > 0) {
+        const orderRefs = await tx.orderItem.count({
+          where: { variantId: { in: variantIds } },
+        });
+
+        await tx.cartItem.deleteMany({ where: { variantId: { in: variantIds } } });
+        await tx.wishlistItem.deleteMany({ where: { variantId: { in: variantIds } } });
+        await tx.barcode.deleteMany({ where: { variantId: { in: variantIds } } });
+
+        if (orderRefs === 0) {
+          await tx.inventoryBalance.deleteMany({
+            where: { variantId: { in: variantIds } },
+          });
+        }
+
+        await tx.productVariant.updateMany({
+          where: { productId },
+          data: {
+            deletedAt: now,
+            isActive: false,
+          },
+        });
+      }
+
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          deletedAt: now,
+          status: 'ARCHIVED',
+          slug: `${existing.slug}-del-${now.getTime().toString(36)}`.slice(0, 220),
+        },
+      });
+    });
+
+    await AuditService.record({
+      actorUserId,
+      action: 'PRODUCT_DELETED',
+      entityType: 'Product',
+      entityId: productId,
+      beforeState: {
+        name: existing.name,
+        slug: existing.slug,
+        skus: existing.variants.map((v) => v.sku),
+      },
+      ipAddress: ip,
+    });
+    ResponseCache.invalidateCatalogAndInventory();
+
+    return {
+      id: productId,
+      name: existing.name,
+      deleted: true,
+    };
   },
 
   async bulkCreateProducts(
@@ -677,6 +809,7 @@ export const CatalogService = {
       afterState: updated,
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
 
     return updated;
   },
@@ -744,6 +877,7 @@ export const CatalogService = {
       metadata: { count: updatedIds.length, reason: input.reason },
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
 
     return { updatedCount: updatedIds.length, updatedIds };
   },

@@ -1,4 +1,5 @@
 import { prisma } from '@gso/database';
+import { ResponseCache } from '../../config/cache.js';
 import { computeProfitAndLoss } from '../finance/finance.service.js';
 
 export type DatePreset =
@@ -63,6 +64,9 @@ export const AnalyticsService = {
     toDate?: Date;
   }) {
     const { from, to } = resolveDateRange(params.preset, params.fromDate, params.toDate);
+    const cacheKey = `analytics:owner:${params.branchId ?? 'ALL'}:${params.preset}:${from.toISOString().slice(0, 10)}:${to.toISOString().slice(0, 10)}`;
+
+    return ResponseCache.getOrSet(cacheKey, 20_000, async () => {
     const now = new Date();
     const todayRange = resolveDateRange('today', undefined, undefined, now);
     const monthRange = resolveDateRange('this_month', undefined, undefined, now);
@@ -71,14 +75,14 @@ export const AnalyticsService = {
 
     const [
       periodOrders,
-      todayOrders,
-      monthOrders,
+      todayAgg,
+      monthAgg,
       pendingOrdersCount,
       totalProductsCount,
       balances,
-      purchases,
+      purchasesAgg,
       expenses,
-      refunds,
+      refundsAgg,
       branches,
     ] = await Promise.all([
       prisma.order.findMany({
@@ -88,21 +92,21 @@ export const AnalyticsService = {
           createdBy: { select: { id: true, fullName: true } },
         },
       }),
-      prisma.order.findMany({
+      prisma.order.aggregate({
         where: {
           ...branchFilter,
           status: { not: 'CANCELLED' },
           createdAt: { gte: todayRange.from, lte: todayRange.to },
         },
-        select: { grandTotal: true },
+        _sum: { grandTotal: true },
       }),
-      prisma.order.findMany({
+      prisma.order.aggregate({
         where: {
           ...branchFilter,
           status: { not: 'CANCELLED' },
           createdAt: { gte: monthRange.from, lte: monthRange.to },
         },
-        select: { grandTotal: true },
+        _sum: { grandTotal: true },
       }),
       prisma.order.count({
         where: {
@@ -114,7 +118,7 @@ export const AnalyticsService = {
       }),
       prisma.product.count({ where: { deletedAt: null, status: 'ACTIVE' } }),
       prisma.inventoryBalance.findMany({
-        where: branchFilter,
+        where: { ...branchFilter, variant: { deletedAt: null, product: { deletedAt: null } } },
         include: {
           variant: {
             select: {
@@ -126,21 +130,21 @@ export const AnalyticsService = {
           },
         },
       }),
-      prisma.purchaseReceipt.findMany({
+      prisma.purchaseReceipt.aggregate({
         where: { ...branchFilter, status: 'POSTED', postedAt: { gte: from, lte: to } },
-        select: { grandTotal: true },
+        _sum: { grandTotal: true },
       }),
       prisma.expense.findMany({
         where: { ...branchFilter, incurredDate: { gte: from, lte: to } },
         select: { amount: true, branchId: true },
       }),
-      prisma.refund.findMany({
+      prisma.refund.aggregate({
         where: {
           ...(params.branchId ? { order: { branchId: params.branchId } } : {}),
           status: 'PROCESSED',
           createdAt: { gte: from, lte: to },
         },
-        select: { amount: true },
+        _sum: { amount: true },
       }),
       prisma.branch.findMany({
         where: { deletedAt: null, isActive: true },
@@ -148,8 +152,8 @@ export const AnalyticsService = {
       }),
     ]);
 
-    const todaySales = todayOrders.reduce((s, o) => s + Number(o.grandTotal), 0);
-    const monthlySales = monthOrders.reduce((s, o) => s + Number(o.grandTotal), 0);
+    const todaySales = Number(todayAgg._sum.grandTotal ?? 0);
+    const monthlySales = Number(monthAgg._sum.grandTotal ?? 0);
     const onlineSales = periodOrders
       .filter((o) => o.channel === 'ONLINE')
       .reduce((s, o) => s + Number(o.grandTotal), 0);
@@ -164,9 +168,9 @@ export const AnalyticsService = {
       0
     );
     const cogsTotal = periodOrders.reduce((s, o) => s + Number(o.cogsTotal), 0);
-    const returnsAndRefunds = refunds.reduce((s, r) => s + Number(r.amount), 0);
+    const returnsAndRefunds = Number(refundsAgg._sum.amount ?? 0);
     const expensesTotal = expenses.reduce((s, e) => s + Number(e.amount), 0);
-    const purchaseValue = purchases.reduce((s, p) => s + Number(p.grandTotal), 0);
+    const purchaseValue = Number(purchasesAgg._sum.grandTotal ?? 0);
 
     const pnl = computeProfitAndLoss({
       grossSalesInclTax,
@@ -289,5 +293,6 @@ export const AnalyticsService = {
       branchPerformance,
       employeePerformance: Array.from(employeeMap.values()).sort((a, b) => b.sales - a.sales),
     };
+    });
   },
 };

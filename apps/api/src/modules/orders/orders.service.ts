@@ -6,6 +6,7 @@ import {
   type OrderStatus,
 } from '@gso/shared';
 import type { CreateShipmentInput, ProcessRefundInput } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { ShiprocketAdapter } from '../../integrations/shiprocket.adapter.js';
 import { generateGstInvoicePdf, generateShippingLabelPdf } from '../../pdf/documents.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -218,6 +219,7 @@ export const OrdersService = {
       await NotificationsService.sendOrderEvent(updated.id, notifyEvent).catch(() => undefined);
     }
 
+    ResponseCache.invalidateCatalogAndInventory();
     return updated;
   },
 
@@ -335,6 +337,7 @@ export const OrdersService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidatePrefix('analytics:');
     return refund;
   },
 

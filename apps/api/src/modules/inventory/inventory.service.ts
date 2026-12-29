@@ -8,6 +8,7 @@ import type {
   QuickReceiveStockInput,
   ReceiveStockTransferInput,
 } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AccessTokenPayload } from '../auth/auth.crypto.js';
 import { InventoryLedgerService } from './inventory.ledger.js';
@@ -25,17 +26,20 @@ export const InventoryService = {
     const where: Prisma.InventoryBalanceWhereInput = {
       ...(params.branchId ? { branchId: params.branchId } : {}),
       ...(params.warehouseId ? { warehouseId: params.warehouseId } : {}),
+      variant: {
+        deletedAt: null,
+        product: { deletedAt: null },
+        ...(params.search
+          ? {
+              OR: [
+                { sku: { contains: params.search, mode: 'insensitive' } },
+                { product: { name: { contains: params.search, mode: 'insensitive' } } },
+                { barcodes: { some: { barcode: { contains: params.search } } } },
+              ],
+            }
+          : {}),
+      },
     };
-
-    if (params.search) {
-      where.variant = {
-        OR: [
-          { sku: { contains: params.search, mode: 'insensitive' } },
-          { product: { name: { contains: params.search, mode: 'insensitive' } } },
-          { barcodes: { some: { barcode: { contains: params.search } } } },
-        ],
-      };
-    }
 
     const [rows, total] = await Promise.all([
       prisma.inventoryBalance.findMany({
@@ -137,7 +141,10 @@ export const InventoryService = {
 
   async getValuationSummary(branchId?: string | null, includeCost = true) {
     const balances = await prisma.inventoryBalance.findMany({
-      where: branchId ? { branchId } : {},
+      where: {
+        ...(branchId ? { branchId } : {}),
+        variant: { deletedAt: null, product: { deletedAt: null } },
+      },
       include: {
         branch: { select: { id: true, code: true, name: true } },
         variant: { select: { sellingPrice: true, lowStockThreshold: true } },
@@ -285,6 +292,10 @@ export const InventoryService = {
       delete (safeBalance as { avgLandedCost?: unknown }).avgLandedCost;
     }
 
+    if (!outcome.duplicateSkipped) {
+      ResponseCache.invalidateCatalogAndInventory();
+    }
+
     return {
       duplicateSkipped: outcome.duplicateSkipped,
       referenceCode: refCode,
@@ -330,6 +341,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return { referenceCode: refCode, entries: results };
   },
 
@@ -424,6 +436,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return adjustment;
   },
 
@@ -543,6 +556,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return updated;
   },
 
@@ -625,6 +639,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return updated;
   },
 };

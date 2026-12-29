@@ -38,6 +38,7 @@ export function createApp(): Express {
   ) as (opts?: Record<string, unknown>) => RequestHandler;
 
   app.set('trust proxy', 1);
+  app.set('etag', 'strong');
   app.disable('x-powered-by');
   app.use(
     helmetMiddleware({
@@ -51,7 +52,7 @@ export function createApp(): Express {
       credentials: true,
     })
   );
-  app.use(compression());
+  app.use(compression({ threshold: 256, level: 6 }));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
@@ -63,7 +64,7 @@ export function createApp(): Express {
     uploadsDir = path.join(os.tmpdir(), 'gso-uploads');
     fs.mkdirSync(path.join(uploadsDir, 'custom-quotes'), { recursive: true });
   }
-  app.use('/uploads', express.static(uploadsDir));
+  app.use('/uploads', express.static(uploadsDir, { maxAge: '7d', immutable: true }));
 
   app.use((req, res, next) => {
     const requestId = req.header('x-request-id') ?? crypto.randomUUID();

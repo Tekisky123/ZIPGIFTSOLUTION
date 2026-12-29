@@ -9,30 +9,30 @@ export interface ApiEnvelope<T> {
   error?: { code: string; message: string; details?: unknown };
 }
 
-export async function apiFetch<T>(
-  path: string,
-  options: RequestInit = {}
-): Promise<ApiEnvelope<T>> {
+let inflightRefresh: Promise<string | null> | null = null;
+const inflightGets = new Map<string, Promise<ApiEnvelope<unknown>>>();
+
+function buildAdminHeaders(options: RequestInit, tokenOverride?: string | null): Headers {
   const state = useAdminAuthStore.getState();
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
-  if (state.accessToken) {
-    headers.set('Authorization', `Bearer ${state.accessToken}`);
+  const token = tokenOverride !== undefined ? tokenOverride : state.accessToken;
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
   }
   if (state.activeBranchId && state.activeBranchId !== 'ALL') {
     headers.set('X-Branch-Id', state.activeBranchId);
   }
+  return headers;
+}
 
-  try {
-    let res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers,
-      credentials: 'include',
-    });
+async function refreshAdminAccessToken(): Promise<string | null> {
+  if (inflightRefresh) return inflightRefresh;
 
-    if (res.status === 401 && state.accessToken) {
+  inflightRefresh = (async () => {
+    try {
       const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -42,19 +42,81 @@ export async function apiFetch<T>(
       if (refreshRes.ok) {
         const refreshJson = (await refreshRes.json()) as ApiEnvelope<{ accessToken: string }>;
         if (refreshJson.success && refreshJson.data?.accessToken) {
-          state.setAccessToken(refreshJson.data.accessToken);
-          headers.set('Authorization', `Bearer ${refreshJson.data.accessToken}`);
-          res = await fetch(`${API_BASE}${path}`, {
-            ...options,
-            headers,
-            credentials: 'include',
-          });
+          useAdminAuthStore.getState().setAccessToken(refreshJson.data.accessToken);
+          return refreshJson.data.accessToken;
         }
-      } else {
-        state.clearSession();
       }
+      useAdminAuthStore.getState().clearSession();
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inflightRefresh = null;
     }
+  })();
 
+  return inflightRefresh;
+}
+
+async function fetchAdminWithRefresh(path: string, options: RequestInit): Promise<Response> {
+  const state = useAdminAuthStore.getState();
+  const headers = buildAdminHeaders(options);
+  let res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+
+  if (res.status === 401 && state.accessToken) {
+    const newToken = await refreshAdminAccessToken();
+    if (newToken) {
+      const retryHeaders = buildAdminHeaders(options, newToken);
+      res = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers: retryHeaders,
+        credentials: 'include',
+      });
+    }
+  }
+  return res;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<ApiEnvelope<T>> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const isDedupeEligible = method === 'GET' && !options.signal;
+
+  if (isDedupeEligible) {
+    const state = useAdminAuthStore.getState();
+    const key = `${state.accessToken?.slice(-12) ?? 'anon'}|${state.activeBranchId ?? ''}|${path}`;
+    const existing = inflightGets.get(key);
+    if (existing) {
+      return existing as Promise<ApiEnvelope<T>>;
+    }
+    const reqPromise = (async (): Promise<ApiEnvelope<T>> => {
+      try {
+        const res = await fetchAdminWithRefresh(path, options);
+        return (await res.json()) as ApiEnvelope<T>;
+      } catch {
+        return {
+          success: false,
+          error: {
+            code: 'NETWORK_ERROR',
+            message: 'Unable to reach API server. Please ensure the backend is running.',
+          },
+        };
+      } finally {
+        inflightGets.delete(key);
+      }
+    })();
+    inflightGets.set(key, reqPromise as Promise<ApiEnvelope<unknown>>);
+    return reqPromise;
+  }
+
+  try {
+    const res = await fetchAdminWithRefresh(path, options);
     return (await res.json()) as ApiEnvelope<T>;
   } catch {
     return {
@@ -71,46 +133,7 @@ export async function apiFetchBlob(
   path: string,
   options: RequestInit = {}
 ): Promise<{ ok: true; blob: Blob } | { ok: false; message: string }> {
-  const state = useAdminAuthStore.getState();
-  const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (state.accessToken) {
-    headers.set('Authorization', `Bearer ${state.accessToken}`);
-  }
-  if (state.activeBranchId && state.activeBranchId !== 'ALL') {
-    headers.set('X-Branch-Id', state.activeBranchId);
-  }
-
-  let res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
-
-  if (res.status === 401 && state.accessToken) {
-    const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ portal: 'ADMIN' }),
-      credentials: 'include',
-    });
-    if (refreshRes.ok) {
-      const refreshJson = (await refreshRes.json()) as ApiEnvelope<{ accessToken: string }>;
-      if (refreshJson.success && refreshJson.data?.accessToken) {
-        state.setAccessToken(refreshJson.data.accessToken);
-        headers.set('Authorization', `Bearer ${refreshJson.data.accessToken}`);
-        res = await fetch(`${API_BASE}${path}`, {
-          ...options,
-          headers,
-          credentials: 'include',
-        });
-      }
-    } else {
-      state.clearSession();
-    }
-  }
+  const res = await fetchAdminWithRefresh(path, options);
 
   if (!res.ok) {
     try {

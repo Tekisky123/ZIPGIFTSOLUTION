@@ -13,6 +13,7 @@ import type {
   PosCheckoutInput,
   PosReturnInput,
 } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AccessTokenPayload } from '../auth/auth.crypto.js';
 import { InventoryLedgerService } from '../inventory/inventory.ledger.js';
@@ -26,109 +27,115 @@ function getFinancialYear(date = new Date()): string {
 
 export const PosService = {
   async getCatalogSnapshot(branchId: string) {
-    const branch = await prisma.branch.findUnique({
-      where: { id: branchId },
-      include: {
-        warehouses: { where: { isPrimaryForBranch: true, isActive: true }, take: 1 },
-        cashRegisters: { where: { isActive: true } },
-      },
-    });
-    if (!branch) {
-      throw new AppError('Branch not found', 404, ErrorCodes.NOT_FOUND);
-    }
-
-    const [variants, activeCoupons] = await Promise.all([
-      prisma.productVariant.findMany({
-        where: { deletedAt: null, isActive: true, product: { deletedAt: null, status: 'ACTIVE' } },
+    const cached = await ResponseCache.getOrSet(`pos:catalog:${branchId}`, 15_000, async () => {
+      const branch = await prisma.branch.findUnique({
+        where: { id: branchId },
         include: {
-          images: {
-            orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
-            take: 1,
-            select: { url: true },
-          },
-          product: {
-            select: {
-              id: true,
-              name: true,
-              isTaxInclusive: true,
-              category: { select: { name: true } },
-              gstSlab: { select: { hsnCode: true, ratePercent: true } },
-              images: {
-                orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
-                take: 1,
-                select: { url: true },
+          warehouses: { where: { isPrimaryForBranch: true, isActive: true }, take: 1 },
+          cashRegisters: { where: { isActive: true } },
+        },
+      });
+      if (!branch) {
+        throw new AppError('Branch not found', 404, ErrorCodes.NOT_FOUND);
+      }
+
+      const [variants, activeCoupons] = await Promise.all([
+        prisma.productVariant.findMany({
+          where: { deletedAt: null, isActive: true, product: { deletedAt: null, status: 'ACTIVE' } },
+          include: {
+            images: {
+              orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+              take: 1,
+              select: { url: true },
+            },
+            product: {
+              select: {
+                id: true,
+                name: true,
+                isTaxInclusive: true,
+                category: { select: { name: true } },
+                gstSlab: { select: { hsnCode: true, ratePercent: true } },
+                images: {
+                  orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+                  take: 1,
+                  select: { url: true },
+                },
               },
             },
+            barcodes: true,
+            inventoryBalances: {
+              where: { branchId },
+              select: { warehouseId: true, availableQty: true, onHandQty: true },
+            },
           },
-          barcodes: true,
-          inventoryBalances: {
-            where: { branchId },
-            select: { warehouseId: true, availableQty: true, onHandQty: true },
+        }),
+        prisma.coupon.findMany({
+          where: { isActive: true },
+          orderBy: [{ minOrderAmount: 'asc' }, { createdAt: 'desc' }],
+          select: {
+            id: true,
+            code: true,
+            title: true,
+            discountType: true,
+            discountValue: true,
+            minOrderAmount: true,
+            maxDiscountAmount: true,
+            validUntil: true,
           },
-        },
-      }),
-      prisma.coupon.findMany({
-        where: { isActive: true },
-        orderBy: [{ minOrderAmount: 'asc' }, { createdAt: 'desc' }],
-        select: {
-          id: true,
-          code: true,
-          title: true,
-          discountType: true,
-          discountValue: true,
-          minOrderAmount: true,
-          maxDiscountAmount: true,
-          validUntil: true,
-        },
-      }),
-    ]);
+        }),
+      ]);
 
-    const now = new Date();
-    const validOffers = activeCoupons
-      .filter((c) => !c.validUntil || c.validUntil >= now)
-      .map((c) => ({
-        id: c.id,
-        code: c.code,
-        title: c.title,
-        discountType: c.discountType as 'PERCENT' | 'FLAT' | 'FREE_GIFT_WRAP',
-        discountValue: Number(c.discountValue),
-        minOrderAmount: Number(c.minOrderAmount),
-        maxDiscountAmount: c.maxDiscountAmount !== null ? Number(c.maxDiscountAmount) : null,
-      }));
+      const now = new Date();
+      const validOffers = activeCoupons
+        .filter((c) => !c.validUntil || c.validUntil >= now)
+        .map((c) => ({
+          id: c.id,
+          code: c.code,
+          title: c.title,
+          discountType: c.discountType as 'PERCENT' | 'FLAT' | 'FREE_GIFT_WRAP',
+          discountValue: Number(c.discountValue),
+          minOrderAmount: Number(c.minOrderAmount),
+          maxDiscountAmount: c.maxDiscountAmount !== null ? Number(c.maxDiscountAmount) : null,
+        }));
+
+      return {
+        branch: {
+          id: branch.id,
+          code: branch.code,
+          name: branch.name,
+          stateCode: branch.stateCode,
+          defaultWarehouseId: branch.warehouses[0]?.id ?? null,
+          registers: branch.cashRegisters,
+        },
+        offers: validOffers,
+        items: variants.map((v) => {
+          const regularPrice = Number(v.sellingPrice);
+          const discountPrice = v.discountPrice !== null ? Number(v.discountPrice) : null;
+          return {
+            variantId: v.id,
+            productId: v.product.id,
+            productName: v.product.name,
+            variantName: v.variantName,
+            categoryName: v.product.category.name,
+            sku: v.sku,
+            barcodes: v.barcodes.map((b) => b.barcode),
+            imageUrl: v.images[0]?.url ?? v.product.images[0]?.url ?? null,
+            mrp: Number(v.mrp),
+            regularPrice,
+            discountPrice,
+            sellingPrice: discountPrice ?? regularPrice,
+            gstRatePercent: Number(v.product.gstSlab.ratePercent),
+            hsnCode: v.product.gstSlab.hsnCode,
+            isTaxInclusive: v.product.isTaxInclusive,
+            availableQty: v.inventoryBalances.reduce((s, b) => s + Number(b.availableQty), 0),
+          };
+        }),
+      };
+    });
 
     return {
-      branch: {
-        id: branch.id,
-        code: branch.code,
-        name: branch.name,
-        stateCode: branch.stateCode,
-        defaultWarehouseId: branch.warehouses[0]?.id ?? null,
-        registers: branch.cashRegisters,
-      },
+      ...cached,
       syncedAt: new Date().toISOString(),
-      offers: validOffers,
-      items: variants.map((v) => {
-        const regularPrice = Number(v.sellingPrice);
-        const discountPrice = v.discountPrice !== null ? Number(v.discountPrice) : null;
-        return {
-          variantId: v.id,
-          productId: v.product.id,
-          productName: v.product.name,
-          variantName: v.variantName,
-          categoryName: v.product.category.name,
-          sku: v.sku,
-          barcodes: v.barcodes.map((b) => b.barcode),
-          imageUrl: v.images[0]?.url ?? v.product.images[0]?.url ?? null,
-          mrp: Number(v.mrp),
-          regularPrice,
-          discountPrice,
-          sellingPrice: discountPrice ?? regularPrice,
-          gstRatePercent: Number(v.product.gstSlab.ratePercent),
-          hsnCode: v.product.gstSlab.hsnCode,
-          isTaxInclusive: v.product.isTaxInclusive,
-          availableQty: v.inventoryBalances.reduce((s, b) => s + Number(b.availableQty), 0),
-        };
-      }),
     };
   },
 
@@ -615,6 +622,10 @@ export const PosService = {
       ipAddress: options.ipAddress,
     });
 
+    if (!result.duplicateSkipped) {
+      ResponseCache.invalidateCatalogAndInventory();
+    }
+
     return result;
   },
 
@@ -817,6 +828,7 @@ export const PosService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return createdReturn;
   },
 };

@@ -15,7 +15,7 @@ import {
   upsertProductReviewSchema,
   uuidSchema,
 } from '@gso/validations';
-import { authenticate, requirePortal } from '../../middleware/auth.js';
+import { authenticate, optionalAuthenticate, requirePortal } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { ComboBuilderService } from './combo-builder.service.js';
@@ -43,6 +43,7 @@ storefrontRouter.post(
 storefrontRouter.get('/products/:slug', async (req, res, next) => {
   try {
     const data = await StorefrontService.getProductBySlug(String(req.params.slug));
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -52,6 +53,7 @@ storefrontRouter.get('/products/:slug', async (req, res, next) => {
 storefrontRouter.get('/samples', async (_req, res, next) => {
   try {
     const data = await SamplesService.listPublicSamples();
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=180');
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -84,17 +86,9 @@ storefrontRouter.post(
   }
 );
 
-storefrontRouter.get('/track/:orderNumber', async (req, res, next) => {
+storefrontRouter.get('/track/:orderNumber', optionalAuthenticate, async (req, res, next) => {
   try {
-    let viewerUserId: string | undefined;
-    if (req.header('authorization')?.startsWith('Bearer ')) {
-      await new Promise<void>((resolve) => {
-        authenticate(req, res, () => {
-          viewerUserId = req.auth?.sub;
-          resolve();
-        });
-      });
-    }
+    const viewerUserId = req.auth?.sub;
     const phone = typeof req.query.phone === 'string' ? req.query.phone : undefined;
     const data = await StorefrontService.trackOrder(String(req.params.orderNumber), phone, viewerUserId);
     res.status(200).json({ success: true, data });
@@ -103,17 +97,9 @@ storefrontRouter.get('/track/:orderNumber', async (req, res, next) => {
   }
 });
 
-storefrontRouter.get('/track/:orderNumber/invoice.pdf', async (req, res, next) => {
+storefrontRouter.get('/track/:orderNumber/invoice.pdf', optionalAuthenticate, async (req, res, next) => {
   try {
-    let viewerUserId: string | undefined;
-    if (req.header('authorization')?.startsWith('Bearer ')) {
-      await new Promise<void>((resolve) => {
-        authenticate(req, res, () => {
-          viewerUserId = req.auth?.sub;
-          resolve();
-        });
-      });
-    }
+    const viewerUserId = req.auth?.sub;
     const phone = typeof req.query.phone === 'string' ? req.query.phone : undefined;
     const order = await StorefrontService.trackOrder(String(req.params.orderNumber), phone, viewerUserId);
     const pdf = await OrdersService.getInvoicePdfBuffer(order.id);

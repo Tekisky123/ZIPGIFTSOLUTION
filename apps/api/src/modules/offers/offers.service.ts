@@ -1,6 +1,7 @@
 import { prisma, Prisma, type Coupon } from '@gso/database';
 import { AppError, ErrorCodes } from '@gso/shared';
 import type { CreateCouponInput, UpdateCouponInput } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { AuditService } from '../audit/audit.service.js';
 
 const DEFAULT_SPINNER_COUPONS: Array<{
@@ -108,20 +109,22 @@ function serializeCoupon(c: Coupon) {
 
 export const OffersService = {
   async getPublicWheelSlices() {
-    await ensureDefaultCouponsSeeded();
-    const rows = await prisma.coupon.findMany({
-      where: { isActive: true, showOnSpinner: true },
-      orderBy: [{ createdAt: 'asc' }],
+    return ResponseCache.getOrSet('offers:wheel', 60_000, async () => {
+      await ensureDefaultCouponsSeeded();
+      const rows = await prisma.coupon.findMany({
+        where: { isActive: true, showOnSpinner: true },
+        orderBy: [{ createdAt: 'asc' }],
+      });
+      return rows.map((c) => ({
+        id: c.id,
+        code: c.code,
+        title: c.title,
+        discountType: c.discountType,
+        discountValue: Number(c.discountValue),
+        minOrderAmount: Number(c.minOrderAmount),
+        maxDiscountAmount: c.maxDiscountAmount ? Number(c.maxDiscountAmount) : null,
+      }));
     });
-    return rows.map((c) => ({
-      id: c.id,
-      code: c.code,
-      title: c.title,
-      discountType: c.discountType,
-      discountValue: Number(c.discountValue),
-      minOrderAmount: Number(c.minOrderAmount),
-      maxDiscountAmount: c.maxDiscountAmount ? Number(c.maxDiscountAmount) : null,
-    }));
   },
 
   async spinWheel(params: { sessionKey: string; userId?: string }) {
@@ -286,6 +289,8 @@ export const OffersService = {
       afterState: serializeCoupon(created),
       ipAddress: ip,
     });
+    ResponseCache.invalidatePrefix('offers:');
+    ResponseCache.invalidatePrefix('pos:catalog:');
 
     return serializeCoupon(created);
   },
@@ -331,6 +336,8 @@ export const OffersService = {
       afterState: serializeCoupon(updated),
       ipAddress: ip,
     });
+    ResponseCache.invalidatePrefix('offers:');
+    ResponseCache.invalidatePrefix('pos:catalog:');
 
     return serializeCoupon(updated);
   },

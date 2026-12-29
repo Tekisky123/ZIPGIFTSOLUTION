@@ -8,6 +8,7 @@ import type {
   UpdateCustomerProfileInput,
   UpsertProductReviewInput,
 } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { InventoryLedgerService } from '../inventory/inventory.ledger.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { OffersService } from '../offers/offers.service.js';
@@ -16,79 +17,82 @@ const DEFAULT_GIFT_WRAP_FEE = 49;
 
 export const StorefrontService = {
   async getProductBySlug(slug: string) {
-    const product = await prisma.product.findUnique({
-      where: { slug },
-      include: {
-        category: true,
-        brand: true,
-        gstSlab: true,
-        images: { orderBy: { sortOrder: 'asc' } },
-        variants: {
-          where: { deletedAt: null, isActive: true },
-          include: {
-            inventoryBalances: {
-              where: {
-                branch: { isDefault: true, isActive: true, deletedAt: null },
-                warehouse: { isDamagedBin: false, isActive: true },
+    return ResponseCache.getOrSet(`storefront:slug:${slug}`, 20_000, async () => {
+      const product = await prisma.product.findUnique({
+        where: { slug },
+        include: {
+          category: true,
+          brand: true,
+          gstSlab: true,
+          images: { orderBy: { sortOrder: 'asc' } },
+          variants: {
+            where: { deletedAt: null, isActive: true },
+            include: {
+              inventoryBalances: {
+                where: {
+                  branch: { isDefault: true, isActive: true, deletedAt: null },
+                  warehouse: { isDamagedBin: false, isActive: true },
+                },
+                select: { availableQty: true },
               },
-              select: { availableQty: true },
             },
           },
         },
-      },
-    });
-    if (!product || product.deletedAt || product.status !== 'ACTIVE') {
-      throw new AppError('Product not found', 404, ErrorCodes.NOT_FOUND);
-    }
+      });
+      if (!product || product.deletedAt || product.status !== 'ACTIVE') {
+        throw new AppError('Product not found', 404, ErrorCodes.NOT_FOUND);
+      }
 
-    const recommendations = await prisma.product.findMany({
-      where: {
-        deletedAt: null,
-        status: 'ACTIVE',
-        categoryId: product.categoryId,
-        id: { not: product.id },
-      },
-      include: {
-        images: { take: 1, orderBy: { sortOrder: 'asc' } },
-        variants: { where: { deletedAt: null, isActive: true }, take: 1 },
-      },
-      take: 4,
-    });
+      const [recommendations, reviews] = await Promise.all([
+        prisma.product.findMany({
+          where: {
+            deletedAt: null,
+            status: 'ACTIVE',
+            categoryId: product.categoryId,
+            id: { not: product.id },
+          },
+          include: {
+            images: { take: 1, orderBy: { sortOrder: 'asc' } },
+            variants: { where: { deletedAt: null, isActive: true }, take: 1 },
+          },
+          take: 4,
+        }),
+        prisma.productReview.findMany({
+          where: { productId: product.id },
+          include: { customer: { select: { fullName: true } } },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+        }),
+      ]);
+      const avgRating =
+        reviews.length > 0
+          ? Number((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1))
+          : 0;
 
-    const reviews = await prisma.productReview.findMany({
-      where: { productId: product.id },
-      include: { customer: { select: { fullName: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 30,
-    });
-    const avgRating =
-      reviews.length > 0
-        ? Number((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1))
-        : 0;
-
-    return {
-      product: {
-        ...product,
-        variants: product.variants.map((v) => ({
-          ...v,
-          availableQty: v.inventoryBalances.reduce((s, b) => s + Number(b.availableQty), 0),
+      return {
+        product: {
+          ...product,
+          variants: product.variants.map((v) => ({
+            ...v,
+            availableQty: v.inventoryBalances.reduce((s, b) => s + Number(b.availableQty), 0),
+          })),
+        },
+        recommendations,
+        reviews: reviews.map((r) => ({
+          id: r.id,
+          rating: r.rating,
+          title: r.title,
+          comment: r.comment,
+          isVerifiedPurchase: r.isVerifiedPurchase,
+          authorName: r.customer.fullName,
+          createdAt: r.createdAt,
         })),
-      },
-      recommendations,
-      reviews: reviews.map((r) => ({
-        id: r.id,
-        rating: r.rating,
-        title: r.title,
-        comment: r.comment,
-        isVerifiedPurchase: r.isVerifiedPurchase,
-        authorName: r.customer.fullName,
-        createdAt: r.createdAt,
-      })),
-      reviewSummary: {
-        averageRating: avgRating,
-        reviewCount: reviews.length,
-      },
-    };
+        reviewSummary: {
+          averageRating: avgRating,
+          reviewCount: reviews.length,
+        },
+      };
+    });
   },
 
   async checkAvailability(variantIds: string[]) {
@@ -390,7 +394,7 @@ export const StorefrontService = {
       select: { id: true },
     });
 
-    return prisma.productReview.upsert({
+    const saved = await prisma.productReview.upsert({
       where: {
         productId_customerId: { productId: input.productId, customerId },
       },
@@ -409,6 +413,8 @@ export const StorefrontService = {
         isVerifiedPurchase: Boolean(purchaseMatch),
       },
     });
+    ResponseCache.invalidatePrefix('storefront:slug:');
+    return saved;
   },
 
   async listReminders(userId: string) {
@@ -821,6 +827,8 @@ export const StorefrontService = {
     } catch {
       // Notification gateway errors must never fail a committed order
     }
+
+    ResponseCache.invalidateCatalogAndInventory();
 
     return {
       ...order,

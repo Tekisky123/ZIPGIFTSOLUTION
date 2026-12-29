@@ -11,6 +11,7 @@ import type {
   QuickSuggestInput,
 } from '@gso/validations';
 import { AuditService } from '../audit/audit.service.js';
+import { ResponseCache } from '../../config/cache.js';
 import { postOpeningStockMovement } from './catalog.opening-stock.js';
 
 const COLOR_KEYWORDS = [
@@ -630,6 +631,7 @@ export const CatalogQuickService = {
       metadata: input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
       ipAddress: ip,
     });
+    ResponseCache.invalidateCatalogAndInventory();
 
     return {
       duplicateSkipped: false,

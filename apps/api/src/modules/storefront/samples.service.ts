@@ -1,27 +1,30 @@
 import { prisma } from '@gso/database';
 import { AppError, ErrorCodes } from '@gso/shared';
 import type { CreateCustomSampleInput, UpdateCustomSampleInput } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { MediaStorageService } from '../../integrations/storage.js';
 
 export const SamplesService = {
   async listPublicSamples() {
-    return prisma.customSampleGallery.findMany({
-      where: { isActive: true },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
-      select: {
-        id: true,
-        title: true,
-        category: true,
-        subtitle: true,
-        mediaType: true,
-        mediaUrl: true,
-        thumbnailUrl: true,
-        instagramUrl: true,
-        turnaround: true,
-        estimatedPrice: true,
-        createdAt: true,
-      },
-    });
+    return ResponseCache.getOrSet('samples:public', 60_000, () =>
+      prisma.customSampleGallery.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+        select: {
+          id: true,
+          title: true,
+          category: true,
+          subtitle: true,
+          mediaType: true,
+          mediaUrl: true,
+          thumbnailUrl: true,
+          instagramUrl: true,
+          turnaround: true,
+          estimatedPrice: true,
+          createdAt: true,
+        },
+      })
+    );
   },
 
   async listAdminSamples() {
@@ -31,7 +34,7 @@ export const SamplesService = {
   },
 
   async createSample(input: CreateCustomSampleInput, actorUserId: string) {
-    return prisma.customSampleGallery.create({
+    const created = await prisma.customSampleGallery.create({
       data: {
         title: input.title.trim(),
         category: input.category,
@@ -47,6 +50,8 @@ export const SamplesService = {
         createdByUserId: actorUserId,
       },
     });
+    ResponseCache.invalidatePrefix('samples:');
+    return created;
   },
 
   async updateSample(id: string, input: UpdateCustomSampleInput) {
@@ -55,7 +60,7 @@ export const SamplesService = {
       throw new AppError('Studio sample not found', 404, ErrorCodes.NOT_FOUND);
     }
 
-    return prisma.customSampleGallery.update({
+    const updated = await prisma.customSampleGallery.update({
       where: { id },
       data: {
         ...(input.title !== undefined ? { title: input.title.trim() } : {}),
@@ -77,6 +82,8 @@ export const SamplesService = {
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
       },
     });
+    ResponseCache.invalidatePrefix('samples:');
+    return updated;
   },
 
   async deleteSample(id: string) {
@@ -86,6 +93,7 @@ export const SamplesService = {
     }
 
     await prisma.customSampleGallery.delete({ where: { id } });
+    ResponseCache.invalidatePrefix('samples:');
     await MediaStorageService.deleteLocalSampleFile(existing.mediaUrl);
     await MediaStorageService.deleteLocalSampleFile(existing.thumbnailUrl);
     return { id: existing.id, deleted: true };

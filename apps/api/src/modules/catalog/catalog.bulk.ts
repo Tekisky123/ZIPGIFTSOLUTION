@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import bwipjs from 'bwip-js';
 import { prisma, Prisma } from '@gso/database';
 import { AppError, ErrorCodes, generateEan13, generateSku, slugify } from '@gso/shared';
+import { ResponseCache } from '../../config/cache.js';
 import { postOpeningStockMovement } from './catalog.opening-stock.js';
 
 export interface BulkImportSummary {
@@ -244,6 +245,9 @@ export const CatalogBulkService = {
         completedAt: new Date(),
       },
     });
+    if (successRows > 0) {
+      ResponseCache.invalidateCatalogAndInventory();
+    }
 
     return {
       totalRows,
@@ -418,6 +422,31 @@ export const CatalogBulkService = {
       pngCache.set(v.id, { png, code });
     }
 
+    const formatRs = (amount: number) =>
+      `Rs.${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+
+    const sanitizeWinAnsi = (text: string) =>
+      text
+        .replace(/₹/g, 'Rs.')
+        .replace(/[×✕✖]/g, 'x')
+        .replace(/[–—]/g, '-');
+
+    const fitFontSizeToWidth = (
+      fontName: string,
+      text: string,
+      maxWidth: number,
+      startSize: number,
+      minSize = 3.8
+    ) => {
+      let size = startSize;
+      doc.font(fontName).fontSize(size);
+      while (size > minSize && doc.widthOfString(text) > maxWidth) {
+        size = Number((size - 0.25).toFixed(2));
+        doc.fontSize(size);
+      }
+      return size;
+    };
+
     const drawSingleLabel = (
       v: (typeof variants)[number],
       cached: { png: Buffer; code: string },
@@ -429,61 +458,198 @@ export const CatalogBulkService = {
     ) => {
       if (drawBorder) {
         doc.save();
-        doc.lineWidth(0.4).rect(x, y, w, h).stroke('#cbd5e1');
+        doc.lineWidth(0.45).rect(x, y, w, h).stroke('#94a3b8');
         doc.restore();
       }
 
-      const padX = Math.max(4, Math.min(8, w * 0.045));
-      const padY = Math.max(3, Math.min(6, h * 0.06));
       const compact = h < 66 || w < 118;
+      const padX = compact ? 3 : Math.max(4, Math.min(7, w * 0.04));
+      const padY = compact ? 2 : Math.max(2.5, Math.min(5, h * 0.045));
+      const innerW = w - padX * 2;
 
+      // 1. GIFT SOLUTION retail brand heading + crisp divider
+      const brandFontSize = compact ? 4.6 : 6.2;
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(brandFontSize)
+        .fillColor('#000000')
+        .text('GIFT SOLUTION', x + padX, y + padY, {
+          width: innerW,
+          align: 'center',
+          characterSpacing: compact ? 0.5 : 1.1,
+          lineBreak: false,
+        });
+
+      const ruleY = y + padY + brandFontSize + (compact ? 1 : 1.5);
+      doc.save();
+      doc
+        .lineWidth(0.55)
+        .moveTo(x + padX, ruleY)
+        .lineTo(x + w - padX, ruleY)
+        .stroke('#000000');
+      doc.restore();
+
+      // 2. Dynamic Product Name (+ variant if non-standard)
       const variantSuffix =
         v.variantName && v.variantName.toLowerCase() !== 'standard' ? ` (${v.variantName})` : '';
-      const displayTitle = `${v.product.name}${variantSuffix}`;
-      const titleFontSize = compact ? 6.5 : 8;
+      const displayTitle = sanitizeWinAnsi(`${v.product.name}${variantSuffix}`);
+      const titleFontSize = compact ? 5.1 : 6.8;
+      const titleY = ruleY + (compact ? 1.2 : 2);
       doc
         .font('Helvetica-Bold')
         .fontSize(titleFontSize)
         .fillColor('#000000')
-        .text(displayTitle, x + padX, y + padY, {
-          width: w - padX * 2,
-          height: titleFontSize + 2,
+        .text(displayTitle, x + padX, titleY, {
+          width: innerW,
+          height: titleFontSize + 1.5,
+          align: 'center',
           ellipsis: true,
           lineBreak: false,
         });
 
-      const footerFontSize = compact ? 6 : 7.2;
-      const footerY = y + h - padY - footerFontSize - 1;
-      const barcodeTopY = y + padY + titleFontSize + 3;
-      const barcodeMaxH = Math.max(18, footerY - barcodeTopY - 2);
+      // 3. Calculate retail pricing section height cleanly so barcode & SKU never overlap
+      const effectiveSell = Number(v.discountPrice ?? v.sellingPrice);
+      const rawMrp = Number(v.mrp);
+      const effectiveMrp = rawMrp > 0 ? Math.max(rawMrp, effectiveSell) : effectiveSell;
+      const saveAmount = Number((effectiveMrp - effectiveSell).toFixed(2));
+      const hasDiscount = saveAmount > 0 && effectiveMrp > 0;
+      const discountPercent = hasDiscount ? Math.round((saveAmount / effectiveMrp) * 100) : 0;
 
+      const mrpFontSize = compact ? 4.1 : 5.2;
+      const priceBoxH = compact ? 9.5 : 12.5;
+      const skuFontSize = compact ? 4.8 : 6.1;
+      const pricingBlockH = showPrice ? mrpFontSize + (compact ? 1.2 : 1.8) + priceBoxH + 1 : 0;
+
+      const footerBottomY = y + h - padY;
+      const pricingTopY = footerBottomY - pricingBlockH;
+      const skuY = pricingTopY - skuFontSize - (compact ? 1.2 : 1.8);
+      const barcodeTopY = titleY + titleFontSize + (compact ? 1.2 : 2);
+      const barcodeMaxH = Math.max(10, skuY - barcodeTopY - 1.2);
+
+      // 4. Crisp black-on-white scannable barcode with quiet zones preserved
       doc.image(cached.png, x + padX, barcodeTopY, {
-        fit: [w - padX * 2, barcodeMaxH],
+        fit: [innerW, barcodeMaxH],
         align: 'center',
         valign: 'center',
       });
 
-      const effectiveSell = Number(v.discountPrice ?? v.sellingPrice);
-      const shownAmount = priceType === 'MRP' ? Number(v.mrp) : effectiveSell;
-      const priceLabel = showPrice
-        ? `${priceType === 'MRP' ? 'MRP ' : ''}Rs.${Number.isInteger(shownAmount) ? shownAmount : shownAmount.toFixed(2)}`
-        : '';
-
-      doc.font('Helvetica-Bold').fontSize(footerFontSize).fillColor('#000000');
-      if (priceLabel) {
-        const halfW = (w - padX * 2) * 0.56;
-        doc.text(v.sku, x + padX, footerY, { width: halfW, lineBreak: false });
-        doc.text(priceLabel, x + padX + halfW, footerY, {
-          width: w - padX * 2 - halfW,
-          align: 'right',
-          lineBreak: false,
-        });
-      } else {
-        doc.text(v.sku, x + padX, footerY, {
-          width: w - padX * 2,
+      // 5. Printed SKU / Barcode number directly beneath bars
+      const codeText = sanitizeWinAnsi(
+        cached.code && cached.code !== v.sku
+          ? `${cached.code} | SKU: ${v.sku}`
+          : `SKU: ${v.sku}`
+      );
+      const fittedSkuSize = fitFontSizeToWidth('Helvetica-Bold', codeText, innerW, skuFontSize, 3.8);
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(fittedSkuSize)
+        .fillColor('#000000')
+        .text(codeText, x + padX, skuY, {
+          width: innerW,
           align: 'center',
+          ellipsis: true,
           lineBreak: false,
         });
+
+      // 6. Retail Price Block (MRP Incl. all taxes, highlighted OUR PRICE, dynamic YOU SAVE)
+      if (showPrice) {
+        const displayMrp = priceType === 'MRP' ? effectiveMrp : effectiveMrp;
+        const mrpText = compact
+          ? `MRP: ${formatRs(displayMrp)} (Incl. all taxes)`
+          : `MRP: ${formatRs(displayMrp)} (Inclusive of all taxes)`;
+        const fittedMrpSize = fitFontSizeToWidth('Helvetica', mrpText, innerW, mrpFontSize, 3.6);
+
+        doc
+          .font('Helvetica')
+          .fontSize(fittedMrpSize)
+          .fillColor('#000000')
+          .text(mrpText, x + padX, pricingTopY, {
+            width: innerW,
+            align: 'center',
+            lineBreak: false,
+          });
+
+        const boxY = pricingTopY + mrpFontSize + (compact ? 1.2 : 1.8);
+        const sellLabel = `OUR PRICE ${formatRs(effectiveSell)}`;
+
+        if (hasDiscount) {
+          const gap = 2;
+          const sellBoxW = innerW * 0.48;
+          const saveBoxW = innerW - sellBoxW - gap;
+          const saveBoxX = x + padX + sellBoxW + gap;
+
+          const fittedSellSize = fitFontSizeToWidth(
+            'Helvetica-Bold',
+            sellLabel,
+            sellBoxW - 4,
+            compact ? 5.2 : 6.8,
+            3.6
+          );
+
+          // Highlighted black rectangle + white bold OUR PRICE
+          doc.save();
+          doc.rect(x + padX, boxY, sellBoxW, priceBoxH).fill('#000000');
+          doc.restore();
+
+          doc
+            .font('Helvetica-Bold')
+            .fontSize(fittedSellSize)
+            .fillColor('#FFFFFF')
+            .text(sellLabel, x + padX + 2, boxY + (priceBoxH - fittedSellSize) / 2 - 0.5, {
+              width: sellBoxW - 4,
+              align: 'center',
+              lineBreak: false,
+            });
+
+          // Crisp bordered YOU SAVE + discount % pill
+          doc.save();
+          doc.lineWidth(0.6).rect(saveBoxX, boxY, saveBoxW, priceBoxH).stroke('#000000');
+          doc.restore();
+
+          const saveText = compact
+            ? `SAVE ${formatRs(saveAmount)} (${discountPercent}%)`
+            : `YOU SAVE ${formatRs(saveAmount)} (${discountPercent}% OFF)`;
+          const fittedSaveSize = fitFontSizeToWidth(
+            'Helvetica-Bold',
+            saveText,
+            saveBoxW - 4,
+            compact ? 4.4 : 5.4,
+            3.5
+          );
+
+          doc
+            .font('Helvetica-Bold')
+            .fontSize(fittedSaveSize)
+            .fillColor('#000000')
+            .text(saveText, saveBoxX + 2, boxY + (priceBoxH - fittedSaveSize) / 2 - 0.5, {
+              width: saveBoxW - 4,
+              align: 'center',
+              lineBreak: false,
+            });
+        } else {
+          const fittedSellSize = fitFontSizeToWidth(
+            'Helvetica-Bold',
+            sellLabel,
+            innerW - 6,
+            compact ? 5.4 : 6.8,
+            3.8
+          );
+
+          // Full-width highlighted OUR PRICE black bar when no discount applies
+          doc.save();
+          doc.rect(x + padX, boxY, innerW, priceBoxH).fill('#000000');
+          doc.restore();
+
+          doc
+            .font('Helvetica-Bold')
+            .fontSize(fittedSellSize)
+            .fillColor('#FFFFFF')
+            .text(sellLabel, x + padX + 3, boxY + (priceBoxH - fittedSellSize) / 2 - 0.5, {
+              width: innerW - 6,
+              align: 'center',
+              lineBreak: false,
+            });
+        }
       }
     };
 
