@@ -36,6 +36,7 @@ export const catalogRouter: Router = Router();
 catalogRouter.get('/categories', async (_req, res, next) => {
   try {
     const data = await CatalogService.listCategories();
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -45,6 +46,7 @@ catalogRouter.get('/categories', async (_req, res, next) => {
 catalogRouter.get('/brands', async (_req, res, next) => {
   try {
     const data = await CatalogService.listBrands();
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -54,6 +56,7 @@ catalogRouter.get('/brands', async (_req, res, next) => {
 catalogRouter.get('/gst-slabs', async (_req, res, next) => {
   try {
     const data = await CatalogService.listGstSlabs();
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.status(200).json({ success: true, data });
   } catch (err) {
     next(err);
@@ -71,6 +74,11 @@ catalogRouter.get(
       const allowCost = Boolean(
         req.auth && canViewPurchaseCost(req.auth.permissions, req.auth.roles)
       );
+      if (!req.auth) {
+        res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+      } else {
+        res.setHeader('Cache-Control', 'private, no-store');
+      }
       const safeItems = result.items.map((item) =>
         sanitizeProductCostFields(item as unknown as { variants?: Array<Record<string, unknown>> }, allowCost)
       );

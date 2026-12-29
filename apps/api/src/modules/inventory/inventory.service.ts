@@ -8,6 +8,7 @@ import type {
   QuickReceiveStockInput,
   ReceiveStockTransferInput,
 } from '@gso/validations';
+import { ResponseCache } from '../../config/cache.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AccessTokenPayload } from '../auth/auth.crypto.js';
 import { InventoryLedgerService } from './inventory.ledger.js';
@@ -291,6 +292,10 @@ export const InventoryService = {
       delete (safeBalance as { avgLandedCost?: unknown }).avgLandedCost;
     }
 
+    if (!outcome.duplicateSkipped) {
+      ResponseCache.invalidateCatalogAndInventory();
+    }
+
     return {
       duplicateSkipped: outcome.duplicateSkipped,
       referenceCode: refCode,
@@ -336,6 +341,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return { referenceCode: refCode, entries: results };
   },
 
@@ -430,6 +436,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return adjustment;
   },
 
@@ -549,6 +556,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return updated;
   },
 
@@ -631,6 +639,7 @@ export const InventoryService = {
       ipAddress: ip,
     });
 
+    ResponseCache.invalidateCatalogAndInventory();
     return updated;
   },
 };

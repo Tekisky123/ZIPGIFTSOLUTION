@@ -9,6 +9,7 @@ import {
   requirePortal,
 } from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
+import { ResponseCache } from '../../config/cache.js';
 import { AuditService } from '../audit/audit.service.js';
 
 export const branchesRouter: Router = Router();
@@ -21,18 +22,23 @@ branchesRouter.get(
   enforceBranchScope,
   async (req, res, next) => {
     try {
-      const branches = await prisma.branch.findMany({
-        where: {
-          deletedAt: null,
-          isActive: true,
-          ...(req.branchScopeId ? { id: req.branchScopeId } : {}),
-        },
-        include: {
-          warehouses: { where: { isActive: true } },
-          cashRegisters: { where: { isActive: true } },
-        },
-        orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
-      });
+      const branches = await ResponseCache.getOrSet(
+        `branches:${req.branchScopeId ?? 'ALL'}`,
+        60_000,
+        () =>
+          prisma.branch.findMany({
+            where: {
+              deletedAt: null,
+              isActive: true,
+              ...(req.branchScopeId ? { id: req.branchScopeId } : {}),
+            },
+            include: {
+              warehouses: { where: { isActive: true } },
+              cashRegisters: { where: { isActive: true } },
+            },
+            orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+          })
+      );
       res.status(200).json({ success: true, data: branches });
     } catch (err) {
       next(err);
@@ -78,6 +84,7 @@ branchesRouter.post(
         afterState: created,
         ipAddress: req.ip,
       });
+      ResponseCache.invalidatePrefix('branches:');
 
       res.status(201).json({ success: true, data: created });
     } catch (err) {

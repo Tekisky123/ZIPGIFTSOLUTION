@@ -17,13 +17,43 @@ export interface CustomerApiEnvelope<T> {
   };
 }
 
-/**
- * Customer Storefront API client that transparently refreshes ONLY the STOREFRONT portal session
- * via its portal-scoped cookie, and resets stale cross-portal/expired tokens cleanly.
- */
-export async function customerApiFetch<T>(
+let inflightRefresh: Promise<string | null> | null = null;
+const inflightGets = new Map<string, Promise<CustomerApiEnvelope<unknown>>>();
+
+async function refreshCustomerAccessToken(): Promise<string | null> {
+  if (inflightRefresh) return inflightRefresh;
+
+  inflightRefresh = (async () => {
+    try {
+      const refreshRes = await fetch(`${STOREFRONT_API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ portal: 'STOREFRONT' }),
+        credentials: 'include',
+      });
+      if (refreshRes.ok) {
+        const refreshJson = (await refreshRes.json()) as CustomerApiEnvelope<{
+          accessToken: string;
+        }>;
+        if (refreshJson.success && refreshJson.data?.accessToken) {
+          useCustomerAuthStore.getState().setAccessToken(refreshJson.data.accessToken);
+          return refreshJson.data.accessToken;
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+
+  return inflightRefresh;
+}
+
+async function executeCustomerFetch<T>(
   path: string,
-  options: RequestInit = {},
+  options: RequestInit,
 ): Promise<CustomerApiEnvelope<T>> {
   const state = useCustomerAuthStore.getState();
   const headers = new Headers(options.headers);
@@ -46,25 +76,14 @@ export async function customerApiFetch<T>(
       res.status === 403 && Boolean(firstJson?.error?.message?.includes('portal'));
 
     if (res.status === 401 || isPortalMismatch) {
-      const refreshRes = await fetch(`${STOREFRONT_API_BASE}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ portal: 'STOREFRONT' }),
-        credentials: 'include',
-      });
-      if (refreshRes.ok) {
-        const refreshJson = (await refreshRes.json()) as CustomerApiEnvelope<{
-          accessToken: string;
-        }>;
-        if (refreshJson.success && refreshJson.data?.accessToken) {
-          state.setAccessToken(refreshJson.data.accessToken);
-          headers.set('Authorization', `Bearer ${refreshJson.data.accessToken}`);
-          res = await fetch(`${STOREFRONT_API_BASE}${path}`, {
-            ...options,
-            headers,
-            credentials: 'include',
-          });
-        }
+      const refreshedToken = await refreshCustomerAccessToken();
+      if (refreshedToken) {
+        headers.set('Authorization', `Bearer ${refreshedToken}`);
+        res = await fetch(`${STOREFRONT_API_BASE}${path}`, {
+          ...options,
+          headers,
+          credentials: 'include',
+        });
       }
 
       if (res.status === 401 || res.status === 403) {
@@ -82,4 +101,32 @@ export async function customerApiFetch<T>(
   }
 
   return (await res.json()) as CustomerApiEnvelope<T>;
+}
+
+/**
+ * Customer Storefront API client that transparently refreshes ONLY the STOREFRONT portal session
+ * via its portal-scoped cookie, coalesces concurrent identical GET requests, and serializes refreshes.
+ */
+export async function customerApiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<CustomerApiEnvelope<T>> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const isDedupeEligible = method === 'GET' && !options.signal;
+
+  if (isDedupeEligible) {
+    const tokenKey = useCustomerAuthStore.getState().accessToken?.slice(-12) ?? 'anon';
+    const key = `${tokenKey}|${path}`;
+    const existing = inflightGets.get(key);
+    if (existing) {
+      return existing as Promise<CustomerApiEnvelope<T>>;
+    }
+    const reqPromise = executeCustomerFetch<T>(path, options).finally(() => {
+      inflightGets.delete(key);
+    });
+    inflightGets.set(key, reqPromise as Promise<CustomerApiEnvelope<unknown>>);
+    return reqPromise;
+  }
+
+  return executeCustomerFetch<T>(path, options);
 }

@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import bwipjs from 'bwip-js';
 import { prisma, Prisma } from '@gso/database';
 import { AppError, ErrorCodes, generateEan13, generateSku, slugify } from '@gso/shared';
+import { ResponseCache } from '../../config/cache.js';
 import { postOpeningStockMovement } from './catalog.opening-stock.js';
 
 export interface BulkImportSummary {
@@ -244,6 +245,9 @@ export const CatalogBulkService = {
         completedAt: new Date(),
       },
     });
+    if (successRows > 0) {
+      ResponseCache.invalidateCatalogAndInventory();
+    }
 
     return {
       totalRows,

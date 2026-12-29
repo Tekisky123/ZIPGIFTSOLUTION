@@ -8,7 +8,12 @@ import {
   uuidSchema,
   validateCouponSchema,
 } from '@gso/validations';
-import { authenticate, requirePermission, requirePortal } from '../../middleware/auth.js';
+import {
+  authenticate,
+  optionalAuthenticate,
+  requirePermission,
+  requirePortal,
+} from '../../middleware/auth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { OffersService } from './offers.service.js';
 
@@ -18,6 +23,7 @@ export const offersRouter: Router = Router();
 offersRouter.get('/wheel', async (_req, res, next) => {
   try {
     const slices = await OffersService.getPublicWheelSlices();
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
     res.status(200).json({ success: true, data: slices });
   } catch (err) {
     next(err);
@@ -26,21 +32,13 @@ offersRouter.get('/wheel', async (_req, res, next) => {
 
 offersRouter.post(
   '/spin',
+  optionalAuthenticate,
   validateRequest({ body: spinWheelSchema }),
   async (req, res, next) => {
     try {
-      let userId: string | undefined;
-      if (req.header('authorization')?.startsWith('Bearer ')) {
-        await new Promise<void>((resolve) => {
-          authenticate(req, res, () => {
-            userId = req.auth?.sub;
-            resolve();
-          });
-        });
-      }
       const result = await OffersService.spinWheel({
         sessionKey: req.body.sessionKey,
-        userId,
+        userId: req.auth?.sub,
       });
       res.status(200).json({ success: true, data: result });
     } catch (err) {
